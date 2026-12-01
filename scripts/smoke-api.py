@@ -144,6 +144,40 @@ def run(base: str) -> None:
     bob.call("DELETE", path + "/save", status=204)
     checked("saved library is private to each account")
 
+    playlists = "/library/playlists"
+    anonymous.call("GET", playlists, status=401)
+    alice.call("POST", playlists, {"name": "  "}, status=400)
+    alice.call("POST", playlists, {"name": "No CSRF"}, status=403, csrf=False)
+    private_list = alice.call("POST", playlists, {"name": "  Nhạc cuối ngày  "}, status=201)
+    assert private_list["name"] == "Nhạc cuối ngày" and private_list["tracks"] == []
+    list_path = playlists + "/" + private_list["id"]
+    first_track = list_path + "/tracks/" + tracks[0]["id"]
+    second_track = list_path + "/tracks/" + tracks[1]["id"]
+    assert bob.call("GET", playlists)["items"] == []
+    bob.call("GET", list_path, status=404)
+    bob.call("PATCH", list_path, {"name": "Other owner"}, status=404)
+    bob.call("POST", first_track, status=404)
+    bob.call("DELETE", first_track, status=404)
+    bob.call("DELETE", list_path, status=404)
+    checked("playlists require login and are private for reads and writes")
+
+    alice.call("POST", list_path + "/tracks/" + str(uuid.uuid4()), status=404)
+    alice.call("POST", second_track)
+    alice.call("POST", first_track)
+    repeated = alice.call("POST", second_track)
+    assert [track["id"] for track in repeated["tracks"]] == [tracks[1]["id"], tracks[0]["id"]]
+    renamed = alice.call("PATCH", list_path, {"name": "Nhạc lúc khuya"})
+    assert renamed["name"] == "Nhạc lúc khuya"
+    assert alice.call("GET", list_path) == renamed
+    assert alice.call("GET", playlists)["items"] == [{"id": renamed["id"], "name": renamed["name"]}]
+    for _ in range(2):
+        remaining = alice.call("DELETE", second_track)
+        assert [track["id"] for track in remaining["tracks"]] == [tracks[0]["id"]]
+    alice.call("DELETE", list_path, status=204)
+    alice.call("GET", list_path, status=404)
+    assert alice.call("GET", playlists)["items"] == []
+    checked("playlist creation, rename, stable order, idempotent track changes and deletion")
+
     followed = bob.call("POST", "/users/" + a["id"] + "/follow")
     assert followed["following"]
     assert any(item["id"] == post["id"] for item in bob.call("GET", "/feed?tab=following")["items"])

@@ -3238,3 +3238,80 @@ button:disabled:hover {
 .thread-list .message-own { justify-self: end; background: #e7f1da; color: #272b21; }
 .thread-list p { margin: 4px 0 0; white-space: pre-wrap; }
 .profile-action { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+
+.playlist-panel {
+  padding: clamp(12px, 3vw, 24px);
+  background: var(--surface, #fff);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+}
+.playlist-panel h2 {
+  font-size: 1.25rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.playlist-actions, .playlist-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.playlist-form, .playlist-panel .empty-state, .playlist-list,
+.playlist-picker, .playlist-tracks {
+  width: 100%;
+}
+.playlist-form input {
+  flex: 1;
+  min-width: min(100%, 170px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 10px;
+}
+.playlist-list, .playlist-tracks {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.playlist-list {
+  display: grid;
+  gap: 8px;
+}
+.playlist-list button {
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.playlist-picker {
+  border: 1px solid var(--line);
+  padding: 10px;
+  border-radius: 12px;
+}
+.playlist-picker .search-box {
+  width: 100%;
+}
+.playlist-tracks li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+}
+.playlist-tracks li > span, .playlist-track > span {
+  display: grid;
+  text-align: left;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.playlist-track {
+  min-width: 0;
+}
+.playlist-track svg {
+  flex: none;
+}
+.playlist-tracks small, .player-queue span {
+  color: var(--muted);
+}

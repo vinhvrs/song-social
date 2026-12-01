@@ -17,6 +17,8 @@ final class Views {
     record Message(UUID id, UUID senderId, String body, Instant createdAt, Track track, Passage passage) {}
     record Conversation(User person, Instant updatedAt) {}
     record Thread(User person, List<Message> items, String nextCursor) {}
+    record PlaylistSummary(UUID id, String name) {}
+    record Playlist(UUID id, String name, List<Track> tracks) {}
     record Page<T>(List<T> items, String nextCursor) {}
     record Items<T>(List<T> items) {}
     record Match(Passage passage, String matchType, double score) {}

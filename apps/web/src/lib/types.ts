@@ -72,3 +72,11 @@ export interface PassageMatch {
   score: number;
 }
 export type View = "feed" | "discover" | "library" | "messages" | "profile";
+
+export interface PlaylistSummary {
+  id: string;
+  name: string;
+}
+export interface Playlist extends PlaylistSummary {
+  tracks: Track[];
+}

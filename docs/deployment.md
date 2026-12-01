@@ -13,7 +13,7 @@ This is useful for reviewing layout and interaction design. It is not a deployed
 3. The API applies Flyway migrations at startup. Give the migration role the required schema privileges; for a larger deployment, separate migration and runtime roles and run migrations once in the release process.
 4. Configure the web's server-only `BACKEND_URL` with the API URL. Keep browser calls on `/api/v1`; session cookies remain on the web origin. The API need not be exposed through a browser CORS policy.
 5. Build the web from the same reviewed Git commit. Use a dedicated database for previews; never point test deployments or the smoke script at production data.
-6. Verify registration, login, publish, follow, saved library, direct messaging, logout and session behavior through the final HTTPS URL. Verify that unauthorized users cannot delete another author's post.
+6. Verify registration, login, publish, follow, saved library, private playlists, direct messaging, logout and session behavior through the final HTTPS URL. Verify that unauthorized users cannot delete another author's post.
 
 The supplied Docker Compose configuration implements the same topology locally and only exposes the web on `127.0.0.1`. To expose a server publicly, configure an HTTPS reverse proxy and the appropriate bind/interface intentionally.
 
@@ -31,4 +31,4 @@ This is a working development release. Public signup operations still need email
 
 Music playback remains subject to the source video's availability, embedding restrictions, browser autoplay rules and network conditions. The source link remains available if an embed cannot play. YouTube timing can be approximate; the exact same recording ID and stored boundaries are reused for preview and published passage playback.
 
-Direct messages are stored in PostgreSQL. Use the inbox and thread refresh buttons to fetch new messages. Realtime delivery, notifications, playlists, semantic retrieval and dynamic YouTube Data API search remain in the backlog.
+Direct messages are stored in PostgreSQL. Use the inbox and thread refresh buttons to fetch new messages. Realtime delivery, notifications, semantic retrieval and dynamic YouTube Data API search remain in the backlog.

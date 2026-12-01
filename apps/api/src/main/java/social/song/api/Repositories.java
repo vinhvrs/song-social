@@ -105,3 +105,21 @@ interface LikeRepository extends JpaRepository<PostLike, UUID> {
 interface SaveRepository extends JpaRepository<SavedPost, UUID> {
     Optional<SavedPost> findByUserIdAndPostId(UUID userId, UUID postId);
 }
+
+interface PlaylistRepository extends JpaRepository<Playlist, UUID> {
+    List<Playlist> findByOwnerIdOrderByCreatedAtDescIdDesc(UUID ownerId);
+    Optional<Playlist> findByIdAndOwnerId(UUID id, UUID ownerId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Playlist p where p.id = :id and p.ownerId = :ownerId")
+    Optional<Playlist> lockOwned(@Param("id") UUID id, @Param("ownerId") UUID ownerId);
+}
+
+interface PlaylistTrackRepository extends JpaRepository<PlaylistTrack, UUID> {
+    @EntityGraph(attributePaths = {"track"})
+    List<PlaylistTrack> findByPlaylistIdOrderByPositionAsc(UUID playlistId);
+    Optional<PlaylistTrack> findByPlaylistIdAndTrackId(UUID playlistId, UUID trackId);
+
+    @Query("select coalesce(max(t.position), 0) from PlaylistTrack t where t.playlistId = :playlistId")
+    long lastPosition(@Param("playlistId") UUID playlistId);
+}

@@ -136,3 +136,23 @@ class SavedPost {
     @Column(nullable = false) Instant createdAt = Instant.now();
     protected SavedPost() {}
 }
+
+@Entity
+@Table(name = "playlists")
+class Playlist {
+    @Id UUID id = UUID.randomUUID();
+    @Column(nullable = false) UUID ownerId;
+    @Column(nullable = false, length = 80) String name;
+    @Column(nullable = false) Instant createdAt = Instant.now();
+    protected Playlist() {}
+}
+
+@Entity
+@Table(name = "playlist_tracks")
+class PlaylistTrack {
+    @Id UUID id = UUID.randomUUID();
+    @Column(nullable = false) UUID playlistId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "track_id") MusicTrack track;
+    @Column(nullable = false) long position;
+    protected PlaylistTrack() {}
+}

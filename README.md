@@ -30,6 +30,7 @@ Các phiên bản package chính được pin trong `package-lock.json` và Mave
 - Đăng bài có caption và bài nhạc; xóa bài của chính mình.
 - Thích/bỏ thích, bình luận bằng chữ hoặc đính kèm bài hát và đoạn lời đã duyệt, lưu/bỏ lưu vào thư viện riêng.
 - Hộp thư riêng giữa hai tài khoản. Mở hồ sơ người nhận để gửi chữ, bài hát hoặc đoạn lời đã nghe thử. Hộp thư có nút làm mới và tải lịch sử.
+- Playlist cá nhân trong mục Đã lưu. Tạo, đổi tên, tìm bài để thêm rồi phát theo thứ tự đã thêm.
 - Hồ sơ, sửa tên/tiểu sử, theo dõi/bỏ theo dõi.
 - Tìm tên bài hoặc nghệ sĩ trên toàn danh mục, lọc thể loại và phát bằng trình phát YouTube hiển thị.
 - Tìm **toàn bộ đoạn lời trùng khớp sau chuẩn hóa** trong catalog đã duyệt; xem lời/timestamp, nghe thử rồi chọn vào bài đăng.
@@ -152,7 +153,7 @@ Xem [hướng dẫn triển khai](docs/deployment.md) để phân biệt web pre
 
 - Chuẩn bị một catalog lời hát nhỏ với quyền sử dụng và ranh giới đã nghe kiểm tra.
 - Cập nhật tin nhắn theo thời gian thực.
-- Playlist, thông báo, báo cáo/chặn nội dung, khôi phục mật khẩu và xác minh email.
+- Thông báo, báo cáo/chặn nội dung, khôi phục mật khẩu và xác minh email.
 - Tìm đoạn gần nghĩa với bước đối chiếu đại từ/phủ định và xác nhận rõ của người gửi.
 - Tìm bài qua YouTube Data API khi có key; hiện tại danh mục bài là catalog được quản lý.
 

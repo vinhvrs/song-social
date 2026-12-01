@@ -3,11 +3,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage, mutate } from "@/lib/api";
 import { useTrackSearch } from "@/lib/use-track-search";
 import { demoPosts, demoTracks, demoUsers } from "@/lib/demo";
-import type { Page, Passage, Post, Track, User, View } from "@/lib/types";
+import type {
+  Page,
+  Passage,
+  Playlist,
+  Post,
+  Track,
+  User,
+  View,
+} from "@/lib/types";
 import { AuthModal, EditProfileModal } from "./account-modals";
 import { Composer, type ComposerState } from "./composer";
 import { Messages } from "./messages";
-import { MusicPlayer } from "./music-player";
+import { MusicPlayer, type PlaylistPlayback } from "./music-player";
+import { Playlists } from "./playlists";
 import { PostCard } from "./post-card";
 import { Avatar, Brand, EmptyState, Icon, type IconName } from "./ui";
 
@@ -43,6 +52,7 @@ export function SocialApp() {
     "loading",
   );
   const [view, setView] = useState<View>("feed");
+  const [libraryTab, setLibraryTab] = useState<"posts" | "playlists">("posts");
   const [tab, setTab] = useState<"discover" | "following">("discover");
   const [user, setUser] = useState<User | null>(null);
   const [genres, setGenres] = useState<string[]>([]);
@@ -65,9 +75,15 @@ export function SocialApp() {
     track: Track;
     passage?: Passage | null;
     onPlayed?: () => void;
+    queue?: PlaylistPlayback;
   } | null>(null);
   const [followingBusy, setFollowingBusy] = useState<string | null>(null);
   const readOnly = connection !== "live";
+  const showPlaylists =
+    view === "library" &&
+    libraryTab === "playlists" &&
+    Boolean(user) &&
+    !readOnly;
   const notify = useCallback((message: string) => setToast(message), []);
   useEffect(() => {
     if (!toast) return;
@@ -120,7 +136,7 @@ export function SocialApp() {
     if (connection === "loading") return;
     setError("");
     setCursor(null);
-    if (view === "discover" || view === "messages") {
+    if (view === "discover" || view === "messages" || showPlaylists) {
       setLoading(false);
       return;
     }
@@ -180,7 +196,7 @@ export function SocialApp() {
     } finally {
       if (version === loadVersion.current) setLoading(false);
     }
-  }, [connection, view, tab, handle, user]);
+  }, [connection, view, tab, handle, user, showPlaylists]);
   useEffect(() => {
     void loadPosts();
     return () => {
@@ -219,6 +235,15 @@ export function SocialApp() {
   function play(track: Track, passage?: Passage | null, onPlayed?: () => void) {
     setPlaying({ track, passage, onPlayed });
   }
+  function playPlaylist(playlist: Playlist, startAt: number) {
+    const track = playlist.tracks[startAt];
+    if (!track) return;
+    setPlaying({
+      track,
+      queue: { name: playlist.name, tracks: playlist.tracks, startAt },
+    });
+  }
+
   function updatePost(id: string, patch: Partial<Post>) {
     setPosts((current) =>
       view === "library" && patch.saved === false
@@ -262,6 +287,8 @@ export function SocialApp() {
     try {
       await mutate<void>("/auth/logout", "POST");
       setUser(null);
+      setLibraryTab("posts");
+      setPlaying(null);
       setPeople((await api<{ items: User[] }>("/users?limit=5")).items);
       navigate("feed");
       setTab("discover");
@@ -680,7 +707,33 @@ export function SocialApp() {
                 onPlay={play}
               />
             )}
+            {view === "library" && user && !readOnly && (
+              <div
+                className="feed-tabs"
+                role="group"
+                aria-label="Thư viện cá nhân"
+              >
+                <button
+                  className={libraryTab === "posts" ? "active" : ""}
+                  aria-pressed={libraryTab === "posts"}
+                  onClick={() => setLibraryTab("posts")}
+                >
+                  Bài đăng đã lưu
+                </button>
+                <button
+                  className={libraryTab === "playlists" ? "active" : ""}
+                  aria-pressed={libraryTab === "playlists"}
+                  onClick={() => setLibraryTab("playlists")}
+                >
+                  Playlist
+                </button>
+              </div>
+            )}
+            {showPlaylists && (
+              <Playlists key={user?.id} tracks={tracks} onPlay={playPlaylist} />
+            )}
             {view !== "discover" &&
+              !showPlaylists &&
               (view !== "messages" || requiresAccount) &&
               (loading ? (
                 <LoadingFeed />
