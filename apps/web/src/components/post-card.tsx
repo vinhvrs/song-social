@@ -1,11 +1,22 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api, errorMessage, mutate } from "@/lib/api";
-import type { Comment, Passage, Post, Track, User } from "@/lib/types";
+import type {
+  Comment,
+  Page,
+  Passage,
+  Post,
+  ReplyInput,
+  Track,
+  User,
+} from "@/lib/types";
+import { Composer } from "./composer";
+import { MusicAttachment } from "./music-attachment";
 import { Avatar, Icon, postDate } from "./ui";
 export function PostCard({
   post,
   user,
+  tracks,
   readOnly,
   onAuth,
   onProfile,
@@ -16,10 +27,15 @@ export function PostCard({
 }: {
   post: Post;
   user: User | null;
+  tracks: Track[];
   readOnly: boolean;
   onAuth: () => void;
   onProfile: (handle: string) => void;
-  onPlay: (track: Track, passage?: Passage | null) => void;
+  onPlay: (
+    track: Track,
+    passage?: Passage | null,
+    onPlayed?: () => void,
+  ) => void;
   onUpdate: (id: string, patch: Partial<Post>) => void;
   onDelete: (id: string) => void;
   onError: (message: string) => void;
@@ -27,19 +43,27 @@ export function PostCard({
   const [pending, setPending] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [comments, setComments] = useState<Comment[]>([]);
+  const [commentsCursor, setCommentsCursor] = useState<string | null>(null);
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentsError, setCommentsError] = useState("");
   const [body, setBody] = useState("");
+  const [replyOpen, setReplyOpen] = useState(false);
   const [sending, setSending] = useState(false);
+  const commentsPath = `/posts/${post.id}/comments`;
   useEffect(() => {
     if (!commentsOpen || readOnly) return;
     const controller = new AbortController();
     setCommentsLoading(true);
     setCommentsError("");
-    api<{ items: Comment[] }>(`/posts/${post.id}/comments`, {
+    api<Page<Comment>>(commentsPath, {
       signal: controller.signal,
     })
-      .then((data) => setComments(data.items))
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setComments(data.items);
+          setCommentsCursor(data.nextCursor);
+        }
+      })
       .catch((e) => {
         if (!controller.signal.aborted) setCommentsError(errorMessage(e));
       })
@@ -47,7 +71,23 @@ export function PostCard({
         if (!controller.signal.aborted) setCommentsLoading(false);
       });
     return () => controller.abort();
-  }, [commentsOpen, post.id, readOnly]);
+  }, [commentsOpen, commentsPath, readOnly]);
+  async function loadOlderComments() {
+    if (!commentsCursor || commentsLoading) return;
+    setCommentsLoading(true);
+    setCommentsError("");
+    try {
+      const page = await api<Page<Comment>>(
+        `${commentsPath}?before=${encodeURIComponent(commentsCursor)}`,
+      );
+      setComments((current) => [...page.items, ...current]);
+      setCommentsCursor(page.nextCursor);
+    } catch (error) {
+      setCommentsError(errorMessage(error));
+    } finally {
+      setCommentsLoading(false);
+    }
+  }
   async function like() {
     if (!user) {
       onAuth();
@@ -103,23 +143,22 @@ export function PostCard({
       onAuth();
       return;
     }
-    if (!body.trim()) return;
+    if (!body.trim() || sending || commentsLoading) return;
     setSending(true);
     setCommentsError("");
     try {
-      const newComment = await mutate<Comment>(
-        `/posts/${post.id}/comments`,
-        "POST",
-        { body: body.trim() },
-      );
-      setComments((items) => [...items, newComment]);
-      onUpdate(post.id, { commentsCount: post.commentsCount + 1 });
-      setBody("");
+      await sendReply({ body: body.trim() });
     } catch (e) {
       setCommentsError(errorMessage(e));
     } finally {
       setSending(false);
     }
+  }
+  async function sendReply(input: ReplyInput) {
+    const newComment = await mutate<Comment>(commentsPath, "POST", input);
+    setComments((items) => [...items, newComment]);
+    onUpdate(post.id, { commentsCount: post.commentsCount + 1 });
+    setBody("");
   }
   return (
     <article className="post-card">
@@ -197,6 +236,7 @@ export function PostCard({
         <button
           className={`reaction ${commentsOpen ? "active" : ""}`}
           aria-expanded={commentsOpen}
+          disabled={commentsOpen && (commentsLoading || sending)}
           onClick={() => setCommentsOpen(!commentsOpen)}
         >
           <Icon name="chat" size={21} />
@@ -218,7 +258,16 @@ export function PostCard({
       </footer>
       {commentsOpen && (
         <section className="comments-panel" aria-label="Bình luận">
-          {commentsLoading ? (
+          {commentsCursor && (
+            <button
+              className="secondary-button"
+              disabled={commentsLoading || sending}
+              onClick={() => void loadOlderComments()}
+            >
+              Xem bình luận cũ hơn
+            </button>
+          )}
+          {commentsLoading && !comments.length ? (
             <p className="muted">Đang tải bình luận…</p>
           ) : comments.length ? (
             comments.map((c) => (
@@ -232,7 +281,8 @@ export function PostCard({
                 </button>
                 <div>
                   <strong>{c.author.displayName}</strong>
-                  <p>{c.body}</p>
+                  {c.body && <p>{c.body}</p>}
+                  <MusicAttachment attachment={c} onPlay={onPlay} />
                 </div>
               </div>
             ))
@@ -258,18 +308,46 @@ export function PostCard({
               }
               value={body}
               onChange={(e) => setBody(e.target.value)}
-              required
               maxLength={1000}
-              disabled={readOnly}
+              disabled={readOnly || sending}
             />
             <button
+              className="icon-button"
+              type="button"
+              aria-label="Đính kèm nhạc vào bình luận"
+              title="Đính kèm nhạc"
+              disabled={readOnly || sending || commentsLoading}
+              onClick={() => (user ? setReplyOpen(true) : onAuth())}
+            >
+              <Icon name="music" size={19} />
+            </button>
+            <button
               className="secondary-button"
-              disabled={readOnly || sending || !body.trim()}
+              disabled={readOnly || sending || commentsLoading || !body.trim()}
             >
               {sending ? "Đang gửi…" : "Gửi"}
             </button>
           </form>
         </section>
+      )}
+      {replyOpen && user && (
+        <Composer
+          initial={{}}
+          tracks={tracks}
+          user={user}
+          readOnly={readOnly}
+          onAuth={onAuth}
+          onClose={() => setReplyOpen(false)}
+          onPlay={onPlay}
+          reply={{
+            title: "Bình luận bằng nhạc",
+            audience: "Bình luận công khai",
+            bodyLabel: "Nội dung bình luận",
+            submitLabel: "Gửi bình luận",
+            initialBody: body,
+            submit: sendReply,
+          }}
+        />
       )}
     </article>
   );

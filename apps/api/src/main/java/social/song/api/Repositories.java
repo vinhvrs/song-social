@@ -20,7 +20,16 @@ interface AccountRepository extends JpaRepository<Account, UUID> {
 
 interface TrackRepository extends JpaRepository<MusicTrack, UUID> {
     List<MusicTrack> findAllByOrderByTitleAsc(Pageable page);
-    List<MusicTrack> findTop30ByTitleContainingIgnoreCaseOrArtistContainingIgnoreCaseOrderByTitleAsc(String title, String artist);
+    @Query("""
+            select t from MusicTrack t
+            where (:genre = '' or t.genre = :genre)
+              and (lower(t.title) like lower(:pattern) escape '!' or lower(t.artist) like lower(:pattern) escape '!')
+            order by t.title, t.id
+            """)
+    List<MusicTrack> search(@Param("pattern") String pattern, @Param("genre") String genre, Pageable page);
+
+    @Query("select distinct t.genre from MusicTrack t order by t.genre")
+    List<String> genres();
 }
 
 interface PassageRepository extends JpaRepository<LyricPassage, UUID> {
@@ -49,8 +58,41 @@ interface PostRepository extends JpaRepository<SocialPost, UUID> {
 }
 
 interface CommentRepository extends JpaRepository<Comment, UUID> {
-    @EntityGraph(attributePaths = {"author"})
-    List<Comment> findByPostIdOrderByCreatedAtAsc(UUID postId, Pageable page);
+    @EntityGraph(attributePaths = {"author", "track", "passage", "passage.track"})
+    @Query("""
+            select c from Comment c
+            where c.post.id = :postId
+              and (c.createdAt < :before or (c.createdAt = :before and c.id < :beforeId))
+            order by c.createdAt desc, c.id desc
+            """)
+    List<Comment> page(@Param("postId") UUID postId, @Param("before") Instant before,
+                       @Param("beforeId") UUID beforeId, Pageable page);
+}
+
+interface MessageRepository extends JpaRepository<DirectMessage, UUID> {
+    @Query("""
+            select m from DirectMessage m
+            where (m.senderId = :viewer or m.recipientId = :viewer)
+              and not exists (
+                select 1 from DirectMessage newer
+                where ((newer.senderId = m.senderId and newer.recipientId = m.recipientId)
+                    or (newer.senderId = m.recipientId and newer.recipientId = m.senderId))
+                  and (newer.createdAt > m.createdAt or (newer.createdAt = m.createdAt and newer.id > m.id))
+              )
+            order by m.createdAt desc, m.id desc
+            """)
+    List<DirectMessage> inbox(@Param("viewer") UUID viewer);
+
+    @EntityGraph(attributePaths = {"track", "passage", "passage.track"})
+    @Query("""
+            select m from DirectMessage m
+            where ((m.senderId = :viewer and m.recipientId = :partner)
+                or (m.senderId = :partner and m.recipientId = :viewer))
+              and (m.createdAt < :before or (m.createdAt = :before and m.id < :beforeId))
+            order by m.createdAt desc, m.id desc
+            """)
+    List<DirectMessage> thread(@Param("viewer") UUID viewer, @Param("partner") UUID partner,
+                               @Param("before") Instant before, @Param("beforeId") UUID beforeId, Pageable page);
 }
 
 interface FollowRepository extends JpaRepository<Follow, UUID> {

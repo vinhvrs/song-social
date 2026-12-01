@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the real HTTP API and database on a disposable local instance.
 
-Creates two temporary test accounts and removes their test post. Do not run this
+Creates three temporary test accounts, sends messages and removes the test post. Do not run this
 against a production database. Uses only the Python standard library.
 """
 from __future__ import annotations
@@ -50,7 +50,7 @@ class Client:
 def run(base: str) -> None:
     if urlparse(base).hostname not in {"localhost", "127.0.0.1", "::1"}:
         raise SystemExit("This smoke test is intentionally restricted to a disposable local instance.")
-    anonymous, alice, bob = (Client(base) for _ in range(3))
+    anonymous, alice, bob, charlie = (Client(base) for _ in range(4))
     for attempt in range(90):
         try:
             anonymous.call("GET", "/status")
@@ -71,7 +71,12 @@ def run(base: str) -> None:
     tracks = anonymous.call("GET", "/tracks")["items"]
     assert tracks and all(len(track["youtubeId"]) == 11 for track in tracks)
     assert isinstance(anonymous.call("GET", "/feed")["items"], list)
-    checked("public feed and track catalog")
+    genres = anonymous.call("GET", "/tracks")["genres"]
+    assert tracks[0]["genre"] in genres
+    filtered = anonymous.call("GET", "/tracks?" + urlencode({"q": tracks[0]["title"], "genre": tracks[0]["genre"]}))
+    assert tracks[0]["id"] in {track["id"] for track in filtered["items"]}
+    assert not anonymous.call("GET", "/tracks?q=%25%25%25")["items"]
+    checked("public feed and server-side catalog search")
 
     suffix = uuid.uuid4().hex[:10]
     alice_info = {"handle": "a_" + suffix, "displayName": "API smoke Alice", "email": f"a_{suffix}@example.test", "password": "Smoke-pass-" + suffix}
@@ -105,7 +110,32 @@ def run(base: str) -> None:
     comment = bob.call("POST", path + "/comments", {"body": "Cảm ơn vì đã chia sẻ."}, status=201)
     assert any(item["id"] == comment["id"] for item in anonymous.call("GET", path + "/comments")["items"])
     bob.call("POST", path + "/comments", {"body": " "}, status=400)
-    checked("comments persist and empty input is rejected")
+    music_reply = bob.call("POST", path + "/comments", {"trackId": tracks[0]["id"]}, status=201)
+    assert music_reply["body"] == "" and music_reply["track"]["id"] == tracks[0]["id"]
+    replies = {item["id"]: item for item in anonymous.call("GET", path + "/comments")["items"]}
+    assert replies[music_reply["id"]]["track"]["id"] == tracks[0]["id"]
+    checked("text and music comments persist and empty input is rejected")
+
+    charlie_info = {**alice_info, "handle": "c_" + suffix, "email": f"c_{suffix}@example.test"}
+    charlie.call("POST", "/auth/register", charlie_info, status=201)
+    to_alice, to_bob = "/messages/" + a["handle"], "/messages/" + b["handle"]
+    anonymous.call("GET", "/messages", status=401)
+    anonymous.call("GET", to_alice, status=401)
+    alice.call("POST", to_bob, {"body": "Missing CSRF"}, status=403, csrf=False)
+    alice.call("POST", to_alice, {"body": "Self message"}, status=400)
+    alice.call("POST", to_bob, {"body": "  "}, status=400)
+    first = alice.call("POST", to_bob, {"body": "Chào Bob", "trackId": tracks[0]["id"]}, status=201)
+    returned = bob.call("POST", to_alice, {"body": "Chào Alice"}, status=201)
+    for client, other, other_path in ((alice, b, to_bob), (bob, a, to_alice)):
+        conversations = client.call("GET", "/messages")["items"]
+        assert [item["person"]["id"] for item in conversations] == [other["id"]]
+        items = client.call("GET", other_path)["items"]
+        assert [item["id"] for item in items] == [first["id"], returned["id"]]
+        assert items[0]["track"]["id"] == tracks[0]["id"]
+    assert charlie.call("GET", "/messages")["items"] == []
+    assert charlie.call("GET", to_alice)["items"] == []
+    assert charlie.call("GET", to_bob)["items"] == []
+    checked("private inbox, two-way messages, music attachment, and third-account isolation")
 
     bob.call("POST", path + "/save", status=204)
     bob.call("POST", path + "/save", status=204)

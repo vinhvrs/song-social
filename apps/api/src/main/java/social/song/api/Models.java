@@ -88,8 +88,23 @@ class Comment {
     @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "author_id") Account author;
     @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "post_id") SocialPost post;
     @Column(nullable = false, length = 1000) String body;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "track_id") MusicTrack track;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "passage_id") LyricPassage passage;
     @Column(nullable = false) Instant createdAt = Instant.now();
     protected Comment() {}
+}
+
+@Entity
+@Table(name = "direct_messages")
+class DirectMessage {
+    @Id UUID id = UUID.randomUUID();
+    @Column(nullable = false) UUID senderId;
+    @Column(nullable = false) UUID recipientId;
+    @Column(nullable = false, length = 1000) String body;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "track_id") MusicTrack track;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "passage_id") LyricPassage passage;
+    @Column(nullable = false) Instant createdAt = Instant.now();
+    protected DirectMessage() {}
 }
 
 @Entity

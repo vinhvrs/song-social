@@ -22,6 +22,7 @@ class SocialService {
     private final PassageRepository passages;
     private final PostRepository posts;
     private final CommentRepository comments;
+    private final MessageRepository messages;
     private final FollowRepository follows;
     private final LikeRepository likes;
     private final SaveRepository saves;
@@ -29,10 +30,10 @@ class SocialService {
     private final ApiMapper mapper;
 
     SocialService(AccountRepository accounts, TrackRepository tracks, PassageRepository passages, PostRepository posts,
-                  CommentRepository comments, FollowRepository follows, LikeRepository likes, SaveRepository saves,
+                  CommentRepository comments, MessageRepository messages, FollowRepository follows, LikeRepository likes, SaveRepository saves,
                   PasswordEncoder passwords, ApiMapper mapper) {
         this.accounts=accounts; this.tracks=tracks; this.passages=passages; this.posts=posts; this.comments=comments;
-        this.follows=follows; this.likes=likes; this.saves=saves; this.passwords=passwords; this.mapper=mapper;
+        this.messages=messages; this.follows=follows; this.likes=likes; this.saves=saves; this.passwords=passwords; this.mapper=mapper;
     }
 
     static UUID viewer(Authentication authentication) {
@@ -67,6 +68,18 @@ class SocialService {
 
     Views.Page<Views.Post> feed(String tab, int limit, String before, UUID viewer) {
         if (!Set.of("discover", "following").contains(tab)) throw invalid("Tab không hợp lệ.");
+        Cursor cursor = cursor(before);
+        List<SocialPost> rows = tab.equals("following")
+                ? posts.followingFeed(requireUser(viewer), cursor.time(), cursor.id(), PageRequest.of(0, limit + 1))
+                : posts.feed(cursor.time(), cursor.id(), PageRequest.of(0, limit + 1));
+        boolean more = rows.size() > limit;
+        List<SocialPost> page = more ? rows.subList(0, limit) : rows;
+        String next = more ? page.getLast().createdAt + "~" + page.getLast().id : null;
+        return new Views.Page<>(mapper.posts(page, viewer), next);
+    }
+
+    private record Cursor(Instant time, UUID id) {}
+    private static Cursor cursor(String before) {
         Instant boundary = Instant.now().plusSeconds(60);
         UUID boundaryId = MAX_UUID;
         if (before != null && !before.isBlank()) {
@@ -77,13 +90,7 @@ class SocialService {
                 boundaryId = cursor.length == 2 ? UUID.fromString(cursor[1]) : MAX_UUID;
             } catch (DateTimeParseException | IllegalArgumentException error) { throw invalid("Con trỏ phân trang không hợp lệ."); }
         }
-        List<SocialPost> rows = tab.equals("following")
-                ? posts.followingFeed(requireUser(viewer), boundary, boundaryId, PageRequest.of(0, limit + 1))
-                : posts.feed(boundary, boundaryId, PageRequest.of(0, limit + 1));
-        boolean more = rows.size() > limit;
-        List<SocialPost> page = more ? rows.subList(0, limit) : rows;
-        String next = more ? page.getLast().createdAt + "~" + page.getLast().id : null;
-        return new Views.Page<>(mapper.posts(page, viewer), next);
+        return new Cursor(boundary, boundaryId);
     }
 
     Views.Page<Views.Post> profilePosts(String handle, UUID viewer) {
@@ -92,11 +99,15 @@ class SocialService {
     Views.Page<Views.Post> library(UUID viewer) {
         return new Views.Page<>(mapper.posts(posts.saved(requireUser(viewer), PageRequest.of(0, 50)), viewer), null);
     }
-    List<Views.Track> tracks(String query) {
+    Views.Catalog tracks(String query, String genre) {
         String q = query.strip();
-        return (q.isEmpty() ? tracks.findAllByOrderByTitleAsc(PageRequest.of(0, 30))
-                : tracks.findTop30ByTitleContainingIgnoreCaseOrArtistContainingIgnoreCaseOrderByTitleAsc(q, q))
-                .stream().map(mapper::track).toList();
+        String pattern = "%" + q.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+        var page = PageRequest.of(0, 30);
+        var items = q.isEmpty() && genre.isEmpty()
+                ? tracks.findAllByOrderByTitleAsc(page)
+                : tracks.search(pattern, genre, page);
+        return new Views.Catalog(items.stream().map(mapper::track).toList(),
+                q.isEmpty() && genre.isEmpty() ? tracks.genres() : List.of());
     }
     Views.Search search(String query) {
         String q = LyricNormalizer.normalize(query);
@@ -127,12 +138,9 @@ class SocialService {
         if (caption.isBlank() && passageId == null) throw invalid("Viết một lời chia sẻ hoặc chọn đoạn lời.");
         SocialPost post = new SocialPost();
         post.author = account(viewer); post.caption = caption.strip();
-        post.track = tracks.findById(trackId).orElseThrow(() -> missing("Bài nhạc"));
-        if (passageId != null) {
-            LyricPassage passage = passages.findByIdAndVerification(passageId, "REVIEWED").orElseThrow(() -> missing("Đoạn lời đã kiểm chứng"));
-            if (!passage.track.getId().equals(trackId) || !passage.recordingChecked) throw invalid("Đoạn lời không thuộc bản thu đã chọn.");
-            post.passage = passage;
-        }
+        Attachment music = attachment(trackId, passageId);
+        post.track = music.track();
+        post.passage = music.passage();
         posts.saveAndFlush(post);
         return mapper.posts(List.of(post), viewer).getFirst();
     }
@@ -163,17 +171,101 @@ class SocialService {
             SavedPost saved = new SavedPost(); saved.userId = viewer; saved.postId = postId; saves.saveAndFlush(saved);
         } else if (!enabled && existing.isPresent()) { saves.delete(existing.get()); saves.flush(); }
     }
-    List<Views.CommentView> comments(UUID postId, UUID viewer) {
+    Views.Page<Views.CommentView> comments(UUID postId, UUID viewer, String before) {
         if (!posts.existsById(postId)) throw missing("Bài đăng");
-        return mapper.comments(comments.findByPostIdOrderByCreatedAtAsc(postId, PageRequest.of(0, 100)), viewer);
+        Cursor cursor = cursor(before);
+        var rows = comments.page(postId, cursor.time(), cursor.id(), PageRequest.of(0, 31));
+        boolean more = rows.size() > 30;
+        var page = more ? rows.subList(0, 30) : rows;
+        String next = more ? page.getLast().createdAt + "~" + page.getLast().id : null;
+        return new Views.Page<>(mapper.comments(page.reversed(), viewer), next);
     }
+    private record Attachment(MusicTrack track, LyricPassage passage) {}
+    private Attachment attachment(UUID trackId, UUID passageId) {
+        if (trackId == null) {
+            if (passageId != null) throw invalid("Chọn bản thu của đoạn lời.");
+            return new Attachment(null, null);
+        }
+        MusicTrack track = tracks.findById(trackId).orElseThrow(() -> missing("Bài nhạc"));
+        if (passageId == null) return new Attachment(track, null);
+        LyricPassage passage = passages.findByIdAndVerification(passageId, "REVIEWED")
+                .orElseThrow(() -> missing("Đoạn lời đã kiểm chứng"));
+        if (!passage.track.getId().equals(trackId) || !passage.recordingChecked || passage.reviewedAt == null)
+            throw invalid("Đoạn lời không thuộc bản thu đã chọn.");
+        return new Attachment(track, passage);
+    }
+
+    private static String replyBody(String body, UUID trackId) {
+        String text = body == null ? "" : body.strip();
+        if (text.isEmpty() && trackId == null) throw invalid("Viết nội dung hoặc chọn một bài nhạc.");
+        return text;
+    }
+
     @Transactional
-    Views.CommentView comment(UUID viewer, UUID postId, String body) {
+    Views.CommentView comment(UUID viewer, UUID postId, String body, UUID trackId, UUID passageId) {
         requireUser(viewer);
-        Comment comment = new Comment(); comment.author = account(viewer); comment.post = lockPost(postId); comment.body = body.strip();
+        String text = replyBody(body, trackId);
+        Attachment music = attachment(trackId, passageId);
+        Comment comment = new Comment();
+        comment.author = account(viewer);
+        comment.post = lockPost(postId);
+        comment.body = text;
+        comment.track = music.track();
+        comment.passage = music.passage();
         comments.saveAndFlush(comment);
         return mapper.comments(List.of(comment), viewer).getFirst();
     }
+
+    List<Views.Conversation> inbox(UUID viewer) {
+        var latest = messages.inbox(requireUser(viewer));
+        var partnerIds = latest.stream().map(message -> message.senderId.equals(viewer)
+                ? message.recipientId : message.senderId).toList();
+        var people = new HashMap<UUID, Views.User>();
+        mapper.users(accounts.findAllById(partnerIds), viewer)
+                .forEach(person -> people.put(person.id(), person));
+        return latest.stream().map(message -> new Views.Conversation(
+                people.get(message.senderId.equals(viewer) ? message.recipientId : message.senderId),
+                message.createdAt)).toList();
+    }
+
+    Views.Thread thread(UUID viewer, String handle, String before) {
+        Account partner = messagePartner(viewer, handle);
+        Cursor cursor = cursor(before);
+        var rows = messages.thread(viewer, partner.id, cursor.time(), cursor.id(), PageRequest.of(0, 31));
+        boolean more = rows.size() > 30;
+        var page = more ? rows.subList(0, 30) : rows;
+        String next = more ? page.getLast().createdAt + "~" + page.getLast().id : null;
+        return new Views.Thread(mapper.user(partner, viewer),
+                page.reversed().stream().map(this::messageView).toList(), next);
+    }
+
+    @Transactional
+    Views.Message message(UUID viewer, String handle, String body, UUID trackId, UUID passageId) {
+        Account partner = messagePartner(viewer, handle);
+        if (!partner.loginEnabled) throw invalid("Tài khoản này không nhận tin nhắn.");
+        String text = replyBody(body, trackId);
+        Attachment music = attachment(trackId, passageId);
+        DirectMessage message = new DirectMessage();
+        message.senderId = viewer;
+        message.recipientId = partner.id;
+        message.body = text;
+        message.track = music.track();
+        message.passage = music.passage();
+        return messageView(messages.saveAndFlush(message));
+    }
+
+    private Account messagePartner(UUID viewer, String handle) {
+        requireUser(viewer);
+        Account partner = account(handle);
+        if (viewer.equals(partner.id)) throw invalid("Bạn không thể nhắn tin cho chính mình.");
+        return partner;
+    }
+
+    private Views.Message messageView(DirectMessage message) {
+        return new Views.Message(message.id, message.senderId, message.body, message.createdAt,
+                message.track == null ? null : mapper.track(message.track), mapper.passage(message.passage));
+    }
+
     @Transactional
     Views.User follow(UUID viewer, UUID target, boolean enabled) {
         requireUser(viewer);
