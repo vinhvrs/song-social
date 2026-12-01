@@ -236,6 +236,7 @@ export function PostCard({
         <button
           className={`reaction ${commentsOpen ? "active" : ""}`}
           aria-expanded={commentsOpen}
+          aria-label={`Bình luận (${post.commentsCount})`}
           disabled={commentsOpen && (commentsLoading || sending)}
           onClick={() => setCommentsOpen(!commentsOpen)}
         >

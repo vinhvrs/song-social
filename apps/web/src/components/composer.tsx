@@ -161,6 +161,7 @@ export function Composer({
       <div className="composer-tabs">
         <button
           className={mode === "track" ? "active" : ""}
+          aria-pressed={mode === "track"}
           onClick={() => setMode("track")}
         >
           <Icon name="music" size={18} />
@@ -168,6 +169,7 @@ export function Composer({
         </button>
         <button
           className={mode === "passage" ? "active" : ""}
+          aria-pressed={mode === "passage"}
           onClick={() => setMode("passage")}
         >
           <Icon name="sparkle" size={18} />
@@ -198,11 +200,12 @@ export function Composer({
             ) : lookup.items.length ? (
               lookup.items.map((t) => (
                 <div
-                  className={`picker-track ${track?.id === t.id ? "selected" : ""}`}
+                  className={`picker-track ${track?.id === t.id && !passage ? "selected" : ""}`}
                   key={t.id}
                 >
                   <button
                     className="picker-track-info"
+                    aria-pressed={track?.id === t.id && !passage}
                     onClick={() => {
                       setTrack(t);
                       setPassage(undefined);
@@ -215,7 +218,9 @@ export function Composer({
                       <strong>{t.title}</strong>
                       <small>{t.artist}</small>
                     </span>
-                    {track?.id === t.id && <Icon name="check" size={18} />}
+                    {track?.id === t.id && !passage && (
+                      <Icon name="check" size={18} />
+                    )}
                   </button>
                   <button
                     className="icon-button"
@@ -292,6 +297,7 @@ export function Composer({
                       <button
                         className="primary-button"
                         disabled={!previewed.has(p.id)}
+                        aria-pressed={passage?.id === p.id}
                         onClick={() => {
                           setPassage(p);
                           setTrack(p.track);
