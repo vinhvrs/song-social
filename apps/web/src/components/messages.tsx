@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage, mutate } from "@/lib/api";
 import type {
   Conversation,
@@ -19,6 +19,77 @@ type Play = (
   passage?: Passage | null,
   onPlayed?: () => void,
 ) => void;
+
+const REFRESH_INTERVAL = 5_000;
+
+function useVisibleRefresh(load: (signal: AbortSignal) => Promise<void>) {
+  const request = useRef<() => void>(() => {});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let disposed = false;
+
+    async function run(interactive = false) {
+      if (disposed || document.hidden || active) return;
+      clearTimeout(timer);
+      const controller = new AbortController();
+      active = controller;
+      if (interactive) setLoading(true);
+      try {
+        await load(controller.signal);
+        if (!controller.signal.aborted) setError("");
+      } catch (failure) {
+        if (!controller.signal.aborted) setError(errorMessage(failure));
+      } finally {
+        active = null;
+        if (!disposed) {
+          setLoading(false);
+          if (!document.hidden)
+            timer = setTimeout(() => void run(), REFRESH_INTERVAL);
+        }
+      }
+    }
+
+    function onVisibilityChange() {
+      if (document.hidden) {
+        clearTimeout(timer);
+      } else {
+        void run();
+      }
+    }
+
+    request.current = () => void run(true);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    void run(true);
+    return () => {
+      disposed = true;
+      active?.abort();
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [load]);
+
+  return { loading, error, refresh: () => request.current() };
+}
+
+function mergeMessages(existing: Message[], additions: Message[]) {
+  // Instant is UTC, but its fractional second can have different lengths.
+  const key = (message: Message) =>
+    message.createdAt.replace(
+      /(?:\.(\d+))?Z$/,
+      (_, fraction = "") => `.${fraction.padEnd(9, "0")}Z~${message.id}`,
+    );
+  const byId = new Map(existing.map((message) => [message.id, message]));
+  for (const message of additions) byId.set(message.id, message);
+  return [...byId.values()].sort((a, b) => {
+    const first = key(a);
+    const second = key(b);
+    return first < second ? -1 : first > second ? 1 : 0;
+  });
+}
 
 export function Messages({
   handle,
@@ -57,19 +128,13 @@ function Inbox({
   const [conversations, setConversations] = useState<Conversation[] | null>(
     null,
   );
-  const [error, setError] = useState("");
-  const [version, setVersion] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    api<{ items: Conversation[] }>("/messages", { signal: controller.signal })
-      .then(({ items }) => {
-        if (!controller.signal.aborted) setConversations(items);
-      })
-      .catch((error) => {
-        if (!controller.signal.aborted) setError(errorMessage(error));
-      });
-    return () => controller.abort();
-  }, [version]);
+  const load = useCallback(async (signal: AbortSignal) => {
+    const { items } = await api<{ items: Conversation[] }>("/messages", {
+      signal,
+    });
+    if (!signal.aborted) setConversations(items);
+  }, []);
+  const { loading, error, refresh } = useVisibleRefresh(load);
 
   return (
     <section className="messages-panel" aria-label="Hộp thư">
@@ -77,10 +142,8 @@ function Inbox({
         <h2>Hộp thư</h2>
         <button
           className="secondary-button"
-          onClick={() => {
-            setError("");
-            setVersion((current) => current + 1);
-          }}
+          disabled={loading}
+          onClick={refresh}
         >
           Làm mới hộp thư
         </button>
@@ -139,30 +202,57 @@ function MessageThread({
   onPlay: Play;
 }) {
   const [thread, setThread] = useState<Thread | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [version, setVersion] = useState(0);
+  const [historyError, setHistoryError] = useState("");
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [composing, setComposing] = useState(false);
+  const observed = useRef<Set<string> | null>(null);
   const path = `/messages/${encodeURIComponent(handle)}`;
-  useEffect(() => {
-    const controller = new AbortController();
-    api<Thread>(path, { signal: controller.signal })
-      .then((data) => {
-        if (!controller.signal.aborted) setThread(data);
-      })
-      .catch((error) => {
-        if (!controller.signal.aborted) setError(errorMessage(error));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [path, version]);
+
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      const latest = await api<Thread>(path, { signal });
+      const previous = observed.current;
+      const pages = [latest.items];
+      let cursor = latest.nextCursor;
+      let page = latest;
+
+      // If more than one page arrived, bridge to the previous snapshot.
+      while (
+        previous &&
+        cursor &&
+        !page.items.some(({ id }) => previous.has(id))
+      ) {
+        page = await api<Thread>(
+          `${path}?before=${encodeURIComponent(cursor)}`,
+          { signal },
+        );
+        pages.push(page.items);
+        cursor = page.nextCursor;
+      }
+
+      if (signal.aborted) return;
+      if (latest.items.length || !previous) {
+        observed.current = new Set(latest.items.map(({ id }) => id));
+      }
+      const items = pages.reverse().flat();
+      setThread((current) =>
+        current
+          ? {
+              person: latest.person,
+              items: mergeMessages(current.items, items),
+              nextCursor: current.nextCursor,
+            }
+          : { ...latest, items },
+      );
+    },
+    [path],
+  );
+  const { loading, error, refresh } = useVisibleRefresh(load);
 
   async function loadEarlier() {
-    if (!thread?.nextCursor || loading) return;
-    setLoading(true);
-    setError("");
+    if (!thread?.nextCursor || loadingEarlier) return;
+    setLoadingEarlier(true);
+    setHistoryError("");
     try {
       const data = await api<Thread>(
         `${path}?before=${encodeURIComponent(thread.nextCursor)}`,
@@ -172,13 +262,13 @@ function MessageThread({
           current && {
             ...current,
             nextCursor: data.nextCursor,
-            items: [...data.items, ...current.items],
+            items: mergeMessages(current.items, data.items),
           },
       );
-    } catch (error) {
-      setError(errorMessage(error));
+    } catch (failure) {
+      setHistoryError(errorMessage(failure));
     } finally {
-      setLoading(false);
+      setLoadingEarlier(false);
     }
   }
 
@@ -191,21 +281,17 @@ function MessageThread({
         <button
           className="secondary-button"
           disabled={loading}
-          onClick={() => {
-            setLoading(true);
-            setError("");
-            setVersion((current) => current + 1);
-          }}
+          onClick={refresh}
         >
           Làm mới tin nhắn
         </button>
       </div>
-      {error && (
+      {(error || historyError) && (
         <p role="alert" className="form-error">
-          {error}
+          {error || historyError}
         </p>
       )}
-      {loading && <p role="status">Đang tải tin nhắn…</p>}
+      {loading && !thread && <p role="status">Đang tải tin nhắn…</p>}
       {thread && (
         <>
           <div className="thread-person">
@@ -218,7 +304,7 @@ function MessageThread({
           {thread.nextCursor && (
             <button
               className="secondary-button"
-              disabled={loading}
+              disabled={loadingEarlier}
               onClick={() => void loadEarlier()}
             >
               Xem tin cũ hơn
@@ -250,11 +336,7 @@ function MessageThread({
               Chưa có tin nhắn nào trong cuộc trò chuyện này.
             </p>
           )}
-          <button
-            className="primary-button"
-            disabled={loading}
-            onClick={() => setComposing(true)}
-          >
+          <button className="primary-button" onClick={() => setComposing(true)}>
             <Icon name="chat" size={18} /> Soạn tin nhắn
           </button>
           {composing && (
@@ -277,7 +359,7 @@ function MessageThread({
                     (current) =>
                       current && {
                         ...current,
-                        items: [...current.items, message],
+                        items: mergeMessages(current.items, [message]),
                       },
                   );
                 },

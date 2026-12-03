@@ -31,4 +31,4 @@ This is a working development release. Public signup operations still need email
 
 Music playback remains subject to the source video's availability, embedding restrictions, browser autoplay rules and network conditions. The source link remains available if an embed cannot play. YouTube timing can be approximate; the exact same recording ID and stored boundaries are reused for preview and published passage playback.
 
-Direct messages are stored in PostgreSQL. Use the inbox and thread refresh buttons to fetch new messages. Realtime delivery, notifications, semantic retrieval and dynamic YouTube Data API search remain in the backlog.
+Direct messages are stored in PostgreSQL. The inbox and open conversations check for updates every five seconds while the browser tab is visible. The refresh buttons fetch updates immediately. Push delivery, notifications, semantic retrieval and dynamic YouTube Data API search remain in the backlog.
