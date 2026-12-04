@@ -15,7 +15,7 @@ This is useful for reviewing layout and interaction design. It is not a deployed
 5. Build the web from the same reviewed Git commit. Use a dedicated database for previews; never point test deployments or the smoke script at production data.
 6. Verify registration, login, publish, follow, saved library, private playlists, direct messaging, logout and session behavior through the final HTTPS URL. Verify that unauthorized users cannot delete another author's post.
 
-The supplied Docker Compose configuration implements the same topology locally and only exposes the web on `127.0.0.1`. To expose a server publicly, configure an HTTPS reverse proxy and the appropriate bind/interface intentionally.
+Docker Compose binds both the web and the Java API to `127.0.0.1`. The Java port accepts the local browser’s WebSocket connection. PostgreSQL stays on the internal Docker network.
 
 ## Data and trust
 
