@@ -47,7 +47,53 @@ class Client:
             return json.loads(raw) if raw else None
 
 
-def run(base: str) -> None:
+def check_websocket(anonymous, alice, bob, charlie, to_bob, origin):
+    from websockets.exceptions import ConnectionClosed, InvalidStatus
+    from websockets.sync.client import connect
+
+    ticket_path = "/auth/chat-ticket"
+    anonymous.call("POST", ticket_path, status=401)
+    alice.call("POST", ticket_path, status=403, csrf=False)
+
+    def protocols(ticket):
+        return ["song-social.v1", "ticket." + ticket["token"]]
+
+    def connect_ticket(ticket, allowed_origin=origin):
+        return connect(ticket["url"], origin=allowed_origin, subprotocols=protocols(ticket),
+                       open_timeout=5, close_timeout=1, proxy=None)
+
+    def expect_rejected(callback, status):
+        try:
+            with callback():
+                raise AssertionError("Unexpected WebSocket upgrade")
+        except InvalidStatus as error:
+            assert error.response.status_code == status, error.response.status_code
+
+    ticket = alice.call("POST", ticket_path)
+    expect_rejected(lambda: connect_ticket(ticket, "https://example.invalid"), 403)
+    expect_rejected(lambda: connect(ticket["url"], origin=origin, open_timeout=5, proxy=None), 401)
+    with (connect_ticket(ticket) as sender,
+          connect_ticket(bob.call("POST", ticket_path)) as recipient,
+          connect_ticket(charlie.call("POST", ticket_path)) as outsider):
+        assert sender.subprotocol == "song-social.v1"
+        assert all(socket.recv(timeout=5) == "ready" for socket in (sender, recipient, outsider))
+        expect_rejected(lambda: connect_ticket(ticket), 401)
+        message = alice.call("POST", to_bob, {"body": "WebSocket committed message"}, status=201)
+        assert sender.recv(timeout=5) == "messages.changed"
+        assert recipient.recv(timeout=5) == "messages.changed"
+        assert any(item["id"] == message["id"] for item in alice.call("GET", to_bob)["items"])
+        outsider.send("ping")
+        assert outsider.recv(timeout=5) == "pong", "Unexpected event for a third account"
+        charlie.call("POST", "/auth/logout", status=204)
+        outsider.send("ping")
+        try:
+            outsider.recv(timeout=5)
+            raise AssertionError("Socket remained authenticated after logout")
+        except ConnectionClosed as error:
+            assert error.rcvd is not None and error.rcvd.code == 1008
+
+
+def run(base: str, websocket_origin: str | None = None) -> None:
     if urlparse(base).hostname not in {"localhost", "127.0.0.1", "::1"}:
         raise SystemExit("This smoke test is intentionally restricted to a disposable local instance.")
     anonymous, alice, bob, charlie = (Client(base) for _ in range(4))
@@ -136,6 +182,9 @@ def run(base: str) -> None:
     assert charlie.call("GET", to_alice)["items"] == []
     assert charlie.call("GET", to_bob)["items"] == []
     checked("private inbox, two-way messages, music attachment, and third-account isolation")
+    if websocket_origin:
+        check_websocket(anonymous, alice, bob, charlie, to_bob, websocket_origin)
+        checked("authenticated WebSocket delivery after commit, single-use tickets, origin and logout")
 
     bob.call("POST", path + "/save", status=204)
     bob.call("POST", path + "/save", status=204)
@@ -210,4 +259,6 @@ def run(base: str) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="http://127.0.0.1:8080")
-    run(parser.parse_args().base_url)
+    parser.add_argument("--websocket-origin", help="Allowed browser origin for an optional live WebSocket check")
+    args = parser.parse_args()
+    run(args.base_url, args.websocket_origin)

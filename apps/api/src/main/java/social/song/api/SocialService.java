@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.*;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
@@ -28,12 +29,13 @@ class SocialService {
     private final SaveRepository saves;
     private final PasswordEncoder passwords;
     private final ApiMapper mapper;
+    private final ApplicationEventPublisher events;
 
     SocialService(AccountRepository accounts, TrackRepository tracks, PassageRepository passages, PostRepository posts,
                   CommentRepository comments, MessageRepository messages, FollowRepository follows, LikeRepository likes, SaveRepository saves,
-                  PasswordEncoder passwords, ApiMapper mapper) {
+                  PasswordEncoder passwords, ApiMapper mapper, ApplicationEventPublisher events) {
         this.accounts=accounts; this.tracks=tracks; this.passages=passages; this.posts=posts; this.comments=comments;
-        this.messages=messages; this.follows=follows; this.likes=likes; this.saves=saves; this.passwords=passwords; this.mapper=mapper;
+        this.messages=messages; this.follows=follows; this.likes=likes; this.saves=saves; this.passwords=passwords; this.mapper=mapper; this.events=events;
     }
 
     static UUID viewer(Authentication authentication) {
@@ -251,7 +253,9 @@ class SocialService {
         message.body = text;
         message.track = music.track();
         message.passage = music.passage();
-        return messageView(messages.saveAndFlush(message));
+        Views.Message saved = messageView(messages.saveAndFlush(message));
+        events.publishEvent(new ChatSocket.MessageCommitted(viewer, partner.id));
+        return saved;
     }
 
     private Account messagePartner(UUID viewer, String handle) {

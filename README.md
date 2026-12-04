@@ -29,7 +29,7 @@ Các phiên bản package chính được pin trong `package-lock.json` và Mave
 - Feed khám phá và feed người đang theo dõi; phân trang bằng cursor.
 - Đăng bài có caption và bài nhạc; xóa bài của chính mình.
 - Thích/bỏ thích, bình luận bằng chữ hoặc đính kèm bài hát và đoạn lời đã duyệt, lưu/bỏ lưu vào thư viện riêng.
-- Hộp thư riêng giữa hai tài khoản. Mở hồ sơ người nhận để gửi chữ, bài hát hoặc đoạn lời đã nghe thử. Hộp thư tự cập nhật khoảng 5 giây một lần khi tab đang hiện. Có thể làm mới ngay và tải lịch sử.
+- Hộp thư riêng giữa hai tài khoản. Mở hồ sơ người nhận để gửi chữ, bài hát hoặc đoạn lời đã nghe thử. Hộp thư nhận sự kiện qua WebSocket khi tab đang hiện. Ứng dụng lấy bù lịch sử sau khi kết nối lại và làm mới qua HTTP nếu WebSocket gián đoạn.
 - Playlist cá nhân trong mục Đã lưu. Tạo, đổi tên, tìm bài để thêm rồi phát theo thứ tự đã thêm.
 - Hồ sơ, sửa tên/tiểu sử, theo dõi/bỏ theo dõi.
 - Tìm tên bài hoặc nghệ sĩ trên toàn danh mục, lọc thể loại và phát bằng trình phát YouTube hiển thị.
@@ -49,7 +49,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Mở **http://localhost:3000**. Chỉ web được xuất ra loopback; API và database ở mạng nội bộ Docker. Dữ liệu nằm trong volume `postgres_data` và giữ lại khi khởi động lại. Đổi `WEB_PORT` nếu cổng 3000 đã được dùng.
+Mở **http://localhost:3000**. Web và API dùng cổng loopback cho trình duyệt và kết nối WebSocket. Database nằm trong mạng nội bộ Docker. Dữ liệu nằm trong volume `postgres_data` và giữ lại khi khởi động lại. Có thể đổi `WEB_PORT` hoặc `CHAT_PORT` nếu cổng mặc định đang được sử dụng.
 
 ```sh
 docker compose down
@@ -152,7 +152,6 @@ Xem [hướng dẫn triển khai](docs/deployment.md) để phân biệt web pre
 ## Tiếp theo
 
 - Chuẩn bị một catalog lời hát nhỏ với quyền sử dụng và ranh giới đã nghe kiểm tra.
-- Gửi tin nhắn theo thời gian thực qua kết nối đẩy.
 - Thông báo, báo cáo/chặn nội dung, khôi phục mật khẩu và xác minh email.
 - Tìm đoạn gần nghĩa với bước đối chiếu đại từ/phủ định và xác nhận rõ của người gửi.
 - Tìm bài qua YouTube Data API khi có key; hiện tại danh mục bài là catalog được quản lý.

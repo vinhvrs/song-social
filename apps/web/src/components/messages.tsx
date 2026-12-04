@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage, mutate } from "@/lib/api";
+import { connectChatSocket } from "@/lib/chat-socket";
 import type {
   Conversation,
   Message,
@@ -31,9 +32,16 @@ function useVisibleRefresh(load: (signal: AbortSignal) => Promise<void>) {
     let active: AbortController | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
+    let pending = false;
+    let connected = false;
+    let disconnect: (() => void) | undefined;
 
     async function run(interactive = false) {
-      if (disposed || document.hidden || active) return;
+      if (disposed || document.hidden) return;
+      if (active) {
+        pending = true;
+        return;
+      }
       clearTimeout(timer);
       const controller = new AbortController();
       active = controller;
@@ -47,25 +55,48 @@ function useVisibleRefresh(load: (signal: AbortSignal) => Promise<void>) {
         active = null;
         if (!disposed) {
           setLoading(false);
-          if (!document.hidden)
-            timer = setTimeout(() => void run(), REFRESH_INTERVAL);
+          if (pending) {
+            pending = false;
+            void run();
+          } else if (!document.hidden) {
+            timer = setTimeout(
+              () => void run(),
+              connected ? 60_000 : REFRESH_INTERVAL,
+            );
+          }
         }
       }
     }
 
     function onVisibilityChange() {
       if (document.hidden) {
+        disconnect?.();
+        disconnect = undefined;
+        connected = false;
         clearTimeout(timer);
-      } else {
-        void run();
+        return;
       }
+      disconnect ??= connectChatSocket(
+        () => {
+          connected = true;
+          // Reconcile HTTP history after the socket starts receiving updates.
+          void run();
+        },
+        () => void run(),
+        () => {
+          connected = false;
+          void run();
+        },
+      );
+      void run();
     }
 
     request.current = () => void run(true);
     document.addEventListener("visibilitychange", onVisibilityChange);
-    void run(true);
+    onVisibilityChange();
     return () => {
       disposed = true;
+      disconnect?.();
       active?.abort();
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);

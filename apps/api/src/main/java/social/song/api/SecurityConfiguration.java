@@ -71,7 +71,7 @@ class SecurityConfiguration {
             .authorizeHttpRequests(auth -> auth
                     .requestMatchers("/error").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/v1/status", "/api/v1/auth/csrf", "/api/v1/auth/me",
-                            "/api/v1/feed", "/api/v1/tracks", "/api/v1/passages/search", "/api/v1/users",
+                            "/ws/messages", "/api/v1/feed", "/api/v1/tracks", "/api/v1/passages/search", "/api/v1/users",
                             "/api/v1/users/*", "/api/v1/users/*/posts", "/api/v1/posts/*/comments").permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login").permitAll()
                     .anyRequest().authenticated())

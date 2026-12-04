@@ -34,6 +34,8 @@ Message gồm `{id: string, senderId: string, body: string, createdAt: string, t
 - `GET /posts/{id}/comments?before=OPAQUE_CURSOR` -> `{items:Comment[],nextCursor:string|null}`. Returns the latest 30 by default, ordered oldest to newest within the page.
 - `POST /posts/{id}/comments {body?,trackId?,passageId?}` -> Comment (201). Requires text (max 1000 characters) or a track.
 - `GET /messages` -> `{items:[{person:User,updatedAt:string}]}`. Requires login and lists only conversations involving the signed-in account, most recently active first.
+- `POST /auth/chat-ticket` returns `{url,token}` for a signed-in session or 204 when sockets are disabled. The CSRF-protected ticket expires in 30 seconds and is single-use.
+- `GET /ws/messages` upgrades with subprotocols `song-social.v1` and `ticket.<token>` from an allowed browser origin. The socket sends `ready` after registration and `messages.changed` only to the message participants. A client `ping` receives `pong` while the HTTP session remains valid.
 - `GET /messages/{handle}?before=OPAQUE_CURSOR` -> `{person:User,items:Message[],nextCursor:string|null}`. Returns the latest 30 messages shared by the signed-in account and the named account, oldest to newest within the page.
 - `POST /messages/{handle} {body?,trackId?,passageId?}` -> Message (201). Requires text (max 1000 characters) or a track. Only the two participants can read the message. Demo accounts cannot receive messages.
 - `GET /tracks?q=...&genre=...` -> `{items:Track[],genres:string[]}`. Searches title and artist across the entire catalog and returns up to 30 results. A request without either filter also returns all genre names.
