@@ -145,6 +145,34 @@ class ApiIntegrationTest {
         mvc.perform(post("/api/v1/posts").with(user(owner.toString())).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                 .content(payload(Map.of("caption", "", "trackId", SECOND_TRACK, "passageId", FIXTURE_PASSAGE.toString())))).andExpect(status().isBadRequest());
     }
+    @Test void attachesOnlyReviewedPassagesToMusicReplies() throws Exception {
+        String path = "/api/v1/posts/" + newPost();
+        syntheticPassage("Synthetic passage for attachment tests", "REVIEWED");
+        try {
+            mvc.perform(post(path + "/comments").with(user(stranger.toString())).with(csrf())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(payload(Map.of("trackId", SECOND_TRACK, "passageId", FIXTURE_PASSAGE))))
+                    .andExpect(status().isBadRequest());
+            mvc.perform(post(path + "/comments").with(user(stranger.toString())).with(csrf())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(payload(Map.of("trackId", TRACK, "passageId", FIXTURE_PASSAGE))))
+                    .andExpect(status().isCreated()).andExpect(jsonPath("passage.startMs").value(1000));
+            mvc.perform(get(path + "/comments")).andExpect(status().isOk())
+                    .andExpect(jsonPath("items[0].track.id").value(TRACK))
+                    .andExpect(jsonPath("items[0].passage.id").value(FIXTURE_PASSAGE.toString()));
+
+            var message = post("/api/v1/messages/test_other").with(user(owner.toString())).with(csrf())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(payload(Map.of("trackId", TRACK, "passageId", FIXTURE_PASSAGE)));
+            mvc.perform(message).andExpect(status().isCreated()).andExpect(jsonPath("passage.endMs").value(3000));
+            mvc.perform(get("/api/v1/messages/test_owner").with(user(stranger.toString())))
+                    .andExpect(status().isOk()).andExpect(jsonPath("items[0].passage.id").value(FIXTURE_PASSAGE.toString()));
+        } finally {
+            jdbc.update("delete from direct_messages where passage_id = ?", FIXTURE_PASSAGE);
+            jdbc.update("delete from social_posts where id = ?", UUID.fromString(path.substring(path.lastIndexOf('/') + 1)));
+        }
+    }
+
     @Test void databaseRejectsReviewWithoutEvidence() {
         assertThatThrownBy(() -> jdbc.update("insert into lyric_passages (id,track_id,text,normalized_text,language,start_ms,end_ms,verification,recording_checked) values (?,?,?,?,?,?,?,?,?)",
                 FIXTURE_PASSAGE, UUID.fromString(TRACK), "Test", "test", "en", 0, 2000, "REVIEWED", false))

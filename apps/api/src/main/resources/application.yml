@@ -38,6 +38,8 @@ spring:
       fail-on-unknown-properties: true
 song:
   secure-cookies: ${SESSION_COOKIE_SECURE:false}
+  chat-websocket-url: ${CHAT_WEBSOCKET_URL:}
+  chat-websocket-origins: ${CHAT_WEBSOCKET_ORIGINS:}
   seed-demo: ${SEED_DEMO:true}
 logging:
   level:

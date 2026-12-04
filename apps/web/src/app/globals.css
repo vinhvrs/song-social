@@ -3177,3 +3177,141 @@ button:disabled:hover {
     font-size: 12px;
   }
 }
+
+.music-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  margin-top: 6px;
+  padding: 8px 12px;
+  text-align: left;
+  background: var(--surface, #fff);
+  border: 1px solid var(--line, #deded6);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.music-attachment > svg { flex: none; }
+.music-attachment > span { display: grid; gap: 2px; min-width: 0; }
+.music-attachment small { color: var(--muted, #54544f); }
+
+.messages-panel {
+  display: grid;
+  justify-items: start;
+  gap: 16px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--line, #deded6);
+  border-radius: 18px;
+  padding: clamp(12px, 3vw, 24px);
+}
+.messages-panel > * { min-width: 0; }
+.messages-panel .empty-state, .inbox-list, .thread-list { width: 100%; }
+.messages-heading {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.messages-panel h2 { margin: 0; font-size: 1.1rem; }
+.inbox-list, .thread-list { list-style: none; padding: 0; margin: 0; }
+.inbox-person, .thread-person { display: flex; gap: 10px; align-items: center; }
+.inbox-person {
+  width: 100%;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--line, #deded6);
+  text-align: left;
+}
+.inbox-person > span:nth-child(2) { display: grid; overflow-wrap: anywhere; }
+.inbox-person time { margin-left: auto; white-space: nowrap; font-size: .75rem; }
+.thread-list { display: grid; gap: 10px; }
+.thread-list li {
+  justify-self: start;
+  max-width: min(90%, 480px);
+  background: var(--paper, #f5f4ec);
+  border: 1px solid var(--line, #deded6);
+  border-radius: 14px;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}
+.thread-list .message-own { justify-self: end; background: #e7f1da; color: #272b21; }
+.thread-list p { margin: 4px 0 0; white-space: pre-wrap; }
+.profile-action { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+
+.playlist-panel {
+  padding: clamp(12px, 3vw, 24px);
+  background: var(--surface, #fff);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+}
+.playlist-panel h2 {
+  font-size: 1.25rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.playlist-actions, .playlist-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.playlist-form, .playlist-panel .empty-state, .playlist-list,
+.playlist-picker, .playlist-tracks {
+  width: 100%;
+}
+.playlist-form input {
+  flex: 1;
+  min-width: min(100%, 170px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 10px;
+}
+.playlist-list, .playlist-tracks {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.playlist-list {
+  display: grid;
+  gap: 8px;
+}
+.playlist-list button {
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.playlist-picker {
+  border: 1px solid var(--line);
+  padding: 10px;
+  border-radius: 12px;
+}
+.playlist-picker .search-box {
+  width: 100%;
+}
+.playlist-tracks li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+}
+.playlist-tracks li > span, .playlist-track > span {
+  display: grid;
+  text-align: left;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.playlist-track {
+  min-width: 0;
+}
+.playlist-track svg {
+  flex: none;
+}
+.playlist-tracks small, .player-queue span {
+  color: var(--muted);
+}

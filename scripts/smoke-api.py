@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the real HTTP API and database on a disposable local instance.
 
-Creates two temporary test accounts and removes their test post. Do not run this
+Creates three temporary test accounts, sends messages and removes the test post. Do not run this
 against a production database. Uses only the Python standard library.
 """
 from __future__ import annotations
@@ -47,10 +47,56 @@ class Client:
             return json.loads(raw) if raw else None
 
 
-def run(base: str) -> None:
+def check_websocket(anonymous, alice, bob, charlie, to_bob, origin):
+    from websockets.exceptions import ConnectionClosed, InvalidStatus
+    from websockets.sync.client import connect
+
+    ticket_path = "/auth/chat-ticket"
+    anonymous.call("POST", ticket_path, status=401)
+    alice.call("POST", ticket_path, status=403, csrf=False)
+
+    def protocols(ticket):
+        return ["song-social.v1", "ticket." + ticket["token"]]
+
+    def connect_ticket(ticket, allowed_origin=origin):
+        return connect(ticket["url"], origin=allowed_origin, subprotocols=protocols(ticket),
+                       open_timeout=5, close_timeout=1, proxy=None)
+
+    def expect_rejected(callback, status):
+        try:
+            with callback():
+                raise AssertionError("Unexpected WebSocket upgrade")
+        except InvalidStatus as error:
+            assert error.response.status_code == status, error.response.status_code
+
+    ticket = alice.call("POST", ticket_path)
+    expect_rejected(lambda: connect_ticket(ticket, "https://example.invalid"), 403)
+    expect_rejected(lambda: connect(ticket["url"], origin=origin, open_timeout=5, proxy=None), 401)
+    with (connect_ticket(ticket) as sender,
+          connect_ticket(bob.call("POST", ticket_path)) as recipient,
+          connect_ticket(charlie.call("POST", ticket_path)) as outsider):
+        assert sender.subprotocol == "song-social.v1"
+        assert all(socket.recv(timeout=5) == "ready" for socket in (sender, recipient, outsider))
+        expect_rejected(lambda: connect_ticket(ticket), 401)
+        message = alice.call("POST", to_bob, {"body": "WebSocket committed message"}, status=201)
+        assert sender.recv(timeout=5) == "messages.changed"
+        assert recipient.recv(timeout=5) == "messages.changed"
+        assert any(item["id"] == message["id"] for item in alice.call("GET", to_bob)["items"])
+        outsider.send("ping")
+        assert outsider.recv(timeout=5) == "pong", "Unexpected event for a third account"
+        charlie.call("POST", "/auth/logout", status=204)
+        outsider.send("ping")
+        try:
+            outsider.recv(timeout=5)
+            raise AssertionError("Socket remained authenticated after logout")
+        except ConnectionClosed as error:
+            assert error.rcvd is not None and error.rcvd.code == 1008
+
+
+def run(base: str, websocket_origin: str | None = None) -> None:
     if urlparse(base).hostname not in {"localhost", "127.0.0.1", "::1"}:
         raise SystemExit("This smoke test is intentionally restricted to a disposable local instance.")
-    anonymous, alice, bob = (Client(base) for _ in range(3))
+    anonymous, alice, bob, charlie = (Client(base) for _ in range(4))
     for attempt in range(90):
         try:
             anonymous.call("GET", "/status")
@@ -71,7 +117,12 @@ def run(base: str) -> None:
     tracks = anonymous.call("GET", "/tracks")["items"]
     assert tracks and all(len(track["youtubeId"]) == 11 for track in tracks)
     assert isinstance(anonymous.call("GET", "/feed")["items"], list)
-    checked("public feed and track catalog")
+    genres = anonymous.call("GET", "/tracks")["genres"]
+    assert tracks[0]["genre"] in genres
+    filtered = anonymous.call("GET", "/tracks?" + urlencode({"q": tracks[0]["title"], "genre": tracks[0]["genre"]}))
+    assert tracks[0]["id"] in {track["id"] for track in filtered["items"]}
+    assert not anonymous.call("GET", "/tracks?q=%25%25%25")["items"]
+    checked("public feed and server-side catalog search")
 
     suffix = uuid.uuid4().hex[:10]
     alice_info = {"handle": "a_" + suffix, "displayName": "API smoke Alice", "email": f"a_{suffix}@example.test", "password": "Smoke-pass-" + suffix}
@@ -105,7 +156,35 @@ def run(base: str) -> None:
     comment = bob.call("POST", path + "/comments", {"body": "Cảm ơn vì đã chia sẻ."}, status=201)
     assert any(item["id"] == comment["id"] for item in anonymous.call("GET", path + "/comments")["items"])
     bob.call("POST", path + "/comments", {"body": " "}, status=400)
-    checked("comments persist and empty input is rejected")
+    music_reply = bob.call("POST", path + "/comments", {"trackId": tracks[0]["id"]}, status=201)
+    assert music_reply["body"] == "" and music_reply["track"]["id"] == tracks[0]["id"]
+    replies = {item["id"]: item for item in anonymous.call("GET", path + "/comments")["items"]}
+    assert replies[music_reply["id"]]["track"]["id"] == tracks[0]["id"]
+    checked("text and music comments persist and empty input is rejected")
+
+    charlie_info = {**alice_info, "handle": "c_" + suffix, "email": f"c_{suffix}@example.test"}
+    charlie.call("POST", "/auth/register", charlie_info, status=201)
+    to_alice, to_bob = "/messages/" + a["handle"], "/messages/" + b["handle"]
+    anonymous.call("GET", "/messages", status=401)
+    anonymous.call("GET", to_alice, status=401)
+    alice.call("POST", to_bob, {"body": "Missing CSRF"}, status=403, csrf=False)
+    alice.call("POST", to_alice, {"body": "Self message"}, status=400)
+    alice.call("POST", to_bob, {"body": "  "}, status=400)
+    first = alice.call("POST", to_bob, {"body": "Chào Bob", "trackId": tracks[0]["id"]}, status=201)
+    returned = bob.call("POST", to_alice, {"body": "Chào Alice"}, status=201)
+    for client, other, other_path in ((alice, b, to_bob), (bob, a, to_alice)):
+        conversations = client.call("GET", "/messages")["items"]
+        assert [item["person"]["id"] for item in conversations] == [other["id"]]
+        items = client.call("GET", other_path)["items"]
+        assert [item["id"] for item in items] == [first["id"], returned["id"]]
+        assert items[0]["track"]["id"] == tracks[0]["id"]
+    assert charlie.call("GET", "/messages")["items"] == []
+    assert charlie.call("GET", to_alice)["items"] == []
+    assert charlie.call("GET", to_bob)["items"] == []
+    checked("private inbox, two-way messages, music attachment, and third-account isolation")
+    if websocket_origin:
+        check_websocket(anonymous, alice, bob, charlie, to_bob, websocket_origin)
+        checked("authenticated WebSocket delivery after commit, single-use tickets, origin and logout")
 
     bob.call("POST", path + "/save", status=204)
     bob.call("POST", path + "/save", status=204)
@@ -113,6 +192,40 @@ def run(base: str) -> None:
     assert not any(item["id"] == post["id"] for item in alice.call("GET", "/library")["items"])
     bob.call("DELETE", path + "/save", status=204)
     checked("saved library is private to each account")
+
+    playlists = "/library/playlists"
+    anonymous.call("GET", playlists, status=401)
+    alice.call("POST", playlists, {"name": "  "}, status=400)
+    alice.call("POST", playlists, {"name": "No CSRF"}, status=403, csrf=False)
+    private_list = alice.call("POST", playlists, {"name": "  Nhạc cuối ngày  "}, status=201)
+    assert private_list["name"] == "Nhạc cuối ngày" and private_list["tracks"] == []
+    list_path = playlists + "/" + private_list["id"]
+    first_track = list_path + "/tracks/" + tracks[0]["id"]
+    second_track = list_path + "/tracks/" + tracks[1]["id"]
+    assert bob.call("GET", playlists)["items"] == []
+    bob.call("GET", list_path, status=404)
+    bob.call("PATCH", list_path, {"name": "Other owner"}, status=404)
+    bob.call("POST", first_track, status=404)
+    bob.call("DELETE", first_track, status=404)
+    bob.call("DELETE", list_path, status=404)
+    checked("playlists require login and are private for reads and writes")
+
+    alice.call("POST", list_path + "/tracks/" + str(uuid.uuid4()), status=404)
+    alice.call("POST", second_track)
+    alice.call("POST", first_track)
+    repeated = alice.call("POST", second_track)
+    assert [track["id"] for track in repeated["tracks"]] == [tracks[1]["id"], tracks[0]["id"]]
+    renamed = alice.call("PATCH", list_path, {"name": "Nhạc lúc khuya"})
+    assert renamed["name"] == "Nhạc lúc khuya"
+    assert alice.call("GET", list_path) == renamed
+    assert alice.call("GET", playlists)["items"] == [{"id": renamed["id"], "name": renamed["name"]}]
+    for _ in range(2):
+        remaining = alice.call("DELETE", second_track)
+        assert [track["id"] for track in remaining["tracks"]] == [tracks[0]["id"]]
+    alice.call("DELETE", list_path, status=204)
+    alice.call("GET", list_path, status=404)
+    assert alice.call("GET", playlists)["items"] == []
+    checked("playlist creation, rename, stable order, idempotent track changes and deletion")
 
     followed = bob.call("POST", "/users/" + a["id"] + "/follow")
     assert followed["following"]
@@ -146,4 +259,6 @@ def run(base: str) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="http://127.0.0.1:8080")
-    run(parser.parse_args().base_url)
+    parser.add_argument("--websocket-origin", help="Allowed browser origin for an optional live WebSocket check")
+    args = parser.parse_args()
+    run(args.base_url, args.websocket_origin)

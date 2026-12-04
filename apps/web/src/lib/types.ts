@@ -37,11 +37,30 @@ export interface Post {
   liked: boolean;
   saved: boolean;
 }
-export interface Comment {
+export interface MusicAttachment {
+  track: Track | null;
+  passage: Passage | null;
+}
+export interface ReplyInput {
+  body: string;
+  trackId?: string;
+  passageId?: string;
+}
+export interface Comment extends MusicAttachment {
   id: string;
   author: User;
   body: string;
   createdAt: string;
+}
+export interface Message extends MusicAttachment {
+  id: string;
+  senderId: string;
+  body: string;
+  createdAt: string;
+}
+export interface Conversation {
+  person: User;
+  updatedAt: string;
 }
 export interface Page<T> {
   items: T[];
@@ -52,4 +71,12 @@ export interface PassageMatch {
   matchType: "EXACT" | "PHRASE";
   score: number;
 }
-export type View = "feed" | "discover" | "library" | "profile";
+export type View = "feed" | "discover" | "library" | "messages" | "profile";
+
+export interface PlaylistSummary {
+  id: string;
+  name: string;
+}
+export interface Playlist extends PlaylistSummary {
+  tracks: Track[];
+}

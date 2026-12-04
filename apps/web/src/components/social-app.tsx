@@ -1,11 +1,22 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage, mutate } from "@/lib/api";
+import { useTrackSearch } from "@/lib/use-track-search";
 import { demoPosts, demoTracks, demoUsers } from "@/lib/demo";
-import type { Page, Passage, Post, Track, User, View } from "@/lib/types";
+import type {
+  Page,
+  Passage,
+  Playlist,
+  Post,
+  Track,
+  User,
+  View,
+} from "@/lib/types";
 import { AuthModal, EditProfileModal } from "./account-modals";
 import { Composer, type ComposerState } from "./composer";
-import { MusicPlayer } from "./music-player";
+import { Messages } from "./messages";
+import { MusicPlayer, type PlaylistPlayback } from "./music-player";
+import { Playlists } from "./playlists";
 import { PostCard } from "./post-card";
 import { Avatar, Brand, EmptyState, Icon, type IconName } from "./ui";
 
@@ -13,6 +24,7 @@ const navigation: { id: View; label: string; icon: IconName }[] = [
   { id: "feed", label: "Bảng tin", icon: "home" },
   { id: "discover", label: "Khám phá", icon: "compass" },
   { id: "library", label: "Đã lưu", icon: "bookmark" },
+  { id: "messages", label: "Tin nhắn", icon: "chat" },
   { id: "profile", label: "Hồ sơ", icon: "user" },
 ];
 const titles: Record<View, { title: string; subtitle: string }> = {
@@ -25,6 +37,10 @@ const titles: Record<View, { title: string; subtitle: string }> = {
     title: "Góc nhạc đã lưu",
     subtitle: "Giữ lại những giai điệu bạn muốn nghe thêm lần nữa.",
   },
+  messages: {
+    title: "Tin nhắn",
+    subtitle: "Trò chuyện riêng và chia sẻ nhạc.",
+  },
   profile: {
     title: "Hồ sơ",
     subtitle: "Câu chuyện của một người, qua những bài nhạc.",
@@ -36,8 +52,10 @@ export function SocialApp() {
     "loading",
   );
   const [view, setView] = useState<View>("feed");
+  const [libraryTab, setLibraryTab] = useState<"posts" | "playlists">("posts");
   const [tab, setTab] = useState<"discover" | "following">("discover");
   const [user, setUser] = useState<User | null>(null);
+  const [genres, setGenres] = useState<string[]>([]);
   const [tracks, setTracks] = useState<Track[]>([]);
   const [people, setPeople] = useState<User[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
@@ -47,7 +65,7 @@ export function SocialApp() {
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [search, setSearch] = useState("");
-  const [genre, setGenre] = useState("Tất cả");
+  const [genre, setGenre] = useState("");
   const [profile, setProfile] = useState<User | null>(null);
   const [handle, setHandle] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
@@ -57,9 +75,15 @@ export function SocialApp() {
     track: Track;
     passage?: Passage | null;
     onPlayed?: () => void;
+    queue?: PlaylistPlayback;
   } | null>(null);
   const [followingBusy, setFollowingBusy] = useState<string | null>(null);
   const readOnly = connection !== "live";
+  const showPlaylists =
+    view === "library" &&
+    libraryTab === "playlists" &&
+    Boolean(user) &&
+    !readOnly;
   const notify = useCallback((message: string) => setToast(message), []);
   useEffect(() => {
     if (!toast) return;
@@ -75,6 +99,7 @@ export function SocialApp() {
         if (!cancelled) {
           setConnection("preview");
           setTracks(demoTracks);
+          setGenres([...new Set(demoTracks.map((track) => track.genre))]);
           setPeople(demoUsers);
           setPosts(demoPosts);
           setLoading(false);
@@ -84,12 +109,13 @@ export function SocialApp() {
       try {
         const [me, library, suggestions] = await Promise.all([
           api<User | null>("/auth/me"),
-          api<{ items: Track[] }>("/tracks"),
+          api<{ items: Track[]; genres: string[] }>("/tracks"),
           api<{ items: User[] }>("/users?limit=5"),
         ]);
         if (!cancelled) {
           setUser(me);
           setTracks(library.items);
+          setGenres(library.genres ?? []);
           setPeople(suggestions.items);
           setConnection("live");
         }
@@ -110,7 +136,7 @@ export function SocialApp() {
     if (connection === "loading") return;
     setError("");
     setCursor(null);
-    if (view === "discover") {
+    if (view === "discover" || view === "messages" || showPlaylists) {
       setLoading(false);
       return;
     }
@@ -170,7 +196,7 @@ export function SocialApp() {
     } finally {
       if (version === loadVersion.current) setLoading(false);
     }
-  }, [connection, view, tab, handle, user]);
+  }, [connection, view, tab, handle, user, showPlaylists]);
   useEffect(() => {
     void loadPosts();
     return () => {
@@ -181,13 +207,21 @@ export function SocialApp() {
     setView(next);
     setHandle(null);
     setSearch("");
-    setGenre("Tất cả");
+    setGenre("");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   function openProfile(nextHandle: string) {
     setHandle(nextHandle);
     setView("profile");
     window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  function openMessages(nextHandle: string) {
+    if (!user) {
+      openAuth();
+      return;
+    }
+    navigate("messages");
+    setHandle(nextHandle);
   }
   function openAuth() {
     if (readOnly) {
@@ -201,6 +235,15 @@ export function SocialApp() {
   function play(track: Track, passage?: Passage | null, onPlayed?: () => void) {
     setPlaying({ track, passage, onPlayed });
   }
+  function playPlaylist(playlist: Playlist, startAt: number) {
+    const track = playlist.tracks[startAt];
+    if (!track) return;
+    setPlaying({
+      track,
+      queue: { name: playlist.name, tracks: playlist.tracks, startAt },
+    });
+  }
+
   function updatePost(id: string, patch: Partial<Post>) {
     setPosts((current) =>
       view === "library" && patch.saved === false
@@ -244,6 +287,8 @@ export function SocialApp() {
     try {
       await mutate<void>("/auth/logout", "POST");
       setUser(null);
+      setLibraryTab("posts");
+      setPlaying(null);
       setPeople((await api<{ items: User[] }>("/users?limit=5")).items);
       navigate("feed");
       setTab("discover");
@@ -284,16 +329,16 @@ export function SocialApp() {
       setLoadingMore(false);
     }
   }
-  const visibleTracks = tracks.filter(
-    (t) =>
-      (genre === "Tất cả" || t.genre === genre) &&
-      `${t.title} ${t.artist}`
-        .toLocaleLowerCase("vi")
-        .includes(search.toLocaleLowerCase("vi")),
+  const lookup = useTrackSearch(
+    tracks,
+    search,
+    genre,
+    connection === "live" && view === "discover",
   );
   const requiresAccount =
     !user &&
     (view === "library" ||
+      view === "messages" ||
       (view === "feed" && tab === "following") ||
       (view === "profile" && !handle));
   const topTitle =
@@ -503,30 +548,33 @@ export function SocialApp() {
                   <Icon name="search" size={20} />
                   <input
                     value={search}
+                    maxLength={120}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Tìm tên bài hát hoặc nghệ sĩ…"
                     aria-label="Tìm bài hát hoặc nghệ sĩ"
                   />
                 </label>
                 <div className="genre-filters" aria-label="Lọc thể loại">
-                  {["Tất cả", ...new Set(tracks.map((t) => t.genre))].map(
-                    (g) => (
-                      <button
-                        className={genre === g ? "selected" : ""}
-                        key={g}
-                        aria-pressed={genre === g}
-                        onClick={() => setGenre(g)}
-                      >
-                        {g}
-                      </button>
-                    ),
-                  )}
+                  {["", ...genres].map((g) => (
+                    <button
+                      className={genre === g ? "selected" : ""}
+                      key={g}
+                      aria-pressed={genre === g}
+                      onClick={() => setGenre(g)}
+                    >
+                      {g || "Tất cả"}
+                    </button>
+                  ))}
                 </div>
-                {connection === "loading" ? (
+                {connection === "loading" || lookup.loading ? (
                   <LoadingFeed />
-                ) : visibleTracks.length ? (
+                ) : lookup.error ? (
+                  <p className="form-error" role="alert">
+                    {lookup.error}
+                  </p>
+                ) : lookup.items.length ? (
                   <div className="discover-grid">
-                    {visibleTracks.map((t) => (
+                    {lookup.items.map((t) => (
                       <article className="discover-track" key={t.id}>
                         <button
                           className="discover-art"
@@ -600,6 +648,16 @@ export function SocialApp() {
                         {profile.following ? "Đang theo dõi" : "Theo dõi"}
                       </button>
                     )}
+                    {user?.id !== profile.id &&
+                      !readOnly &&
+                      !profile.handle.endsWith("_demo") && (
+                        <button
+                          className="secondary-button"
+                          onClick={() => openMessages(profile.handle)}
+                        >
+                          <Icon name="chat" size={17} /> Nhắn tin
+                        </button>
+                      )}
                   </div>
                   <h2>{profile.displayName}</h2>
                   <p className="profile-handle">
@@ -637,7 +695,46 @@ export function SocialApp() {
                 </button>
               </div>
             )}
+            {view === "messages" && user && !readOnly && (
+              <Messages
+                key={user.id}
+                handle={handle}
+                user={user}
+                tracks={tracks}
+                onOpen={openMessages}
+                onCloseThread={() => navigate("messages")}
+                onDiscover={() => navigate("discover")}
+                onPlay={play}
+              />
+            )}
+            {view === "library" && user && !readOnly && (
+              <div
+                className="feed-tabs"
+                role="group"
+                aria-label="Thư viện cá nhân"
+              >
+                <button
+                  className={libraryTab === "posts" ? "active" : ""}
+                  aria-pressed={libraryTab === "posts"}
+                  onClick={() => setLibraryTab("posts")}
+                >
+                  Bài đăng đã lưu
+                </button>
+                <button
+                  className={libraryTab === "playlists" ? "active" : ""}
+                  aria-pressed={libraryTab === "playlists"}
+                  onClick={() => setLibraryTab("playlists")}
+                >
+                  Playlist
+                </button>
+              </div>
+            )}
+            {showPlaylists && (
+              <Playlists key={user?.id} tracks={tracks} onPlay={playPlaylist} />
+            )}
             {view !== "discover" &&
+              !showPlaylists &&
+              (view !== "messages" || requiresAccount) &&
               (loading ? (
                 <LoadingFeed />
               ) : requiresAccount ? (
@@ -647,7 +744,9 @@ export function SocialApp() {
                       ? "Giữ lại những giai điệu bạn thích"
                       : view === "profile"
                         ? "Gu nhạc của bạn, câu chuyện của bạn"
-                        : "Theo dõi những người cùng tần số"
+                        : view === "messages"
+                          ? "Mở hộp thư của bạn"
+                          : "Theo dõi những người cùng tần số"
                   }
                   text={
                     readOnly
@@ -676,6 +775,7 @@ export function SocialApp() {
                       key={post.id}
                       post={post}
                       user={user}
+                      tracks={tracks}
                       readOnly={readOnly}
                       onAuth={openAuth}
                       onProfile={openProfile}

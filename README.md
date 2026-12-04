@@ -28,9 +28,11 @@ Các phiên bản package chính được pin trong `package-lock.json` và Mave
 - Đăng ký, đăng nhập, đăng xuất; mật khẩu BCrypt, session cookie HttpOnly và kiểm tra CSRF.
 - Feed khám phá và feed người đang theo dõi; phân trang bằng cursor.
 - Đăng bài có caption và bài nhạc; xóa bài của chính mình.
-- Thích/bỏ thích, bình luận, lưu/bỏ lưu vào thư viện riêng.
+- Thích/bỏ thích, bình luận bằng chữ hoặc đính kèm bài hát và đoạn lời đã duyệt, lưu/bỏ lưu vào thư viện riêng.
+- Hộp thư riêng giữa hai tài khoản. Mở hồ sơ người nhận để gửi chữ, bài hát hoặc đoạn lời đã nghe thử. Hộp thư nhận sự kiện qua WebSocket khi tab đang hiện. Ứng dụng lấy bù lịch sử sau khi kết nối lại và làm mới qua HTTP nếu WebSocket gián đoạn.
+- Playlist cá nhân trong mục Đã lưu. Tạo, đổi tên, tìm bài để thêm rồi phát theo thứ tự đã thêm.
 - Hồ sơ, sửa tên/tiểu sử, theo dõi/bỏ theo dõi.
-- Tìm bài trong catalog nhỏ; phát bằng player YouTube hiển thị.
+- Tìm tên bài hoặc nghệ sĩ trên toàn danh mục, lọc thể loại và phát bằng trình phát YouTube hiển thị.
 - Tìm **toàn bộ đoạn lời trùng khớp sau chuẩn hóa** trong catalog đã duyệt; xem lời/timestamp, nghe thử rồi chọn vào bài đăng.
 - Công cụ kiểm tra và nhập catalog có nguồn lời, quyền sử dụng, bản thu, người duyệt và xác nhận nghe thử.
 - Giao diện responsive, trạng thái tải/lỗi/rỗng và chế độ xem mẫu chỉ đọc khi chưa cấu hình backend.
@@ -47,7 +49,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Mở **http://localhost:3000**. Chỉ web được xuất ra loopback; API và database ở mạng nội bộ Docker. Dữ liệu nằm trong volume `postgres_data` và giữ lại khi khởi động lại. Đổi `WEB_PORT` nếu cổng 3000 đã được dùng.
+Mở **http://localhost:3000**. Web và API dùng cổng loopback cho trình duyệt và kết nối WebSocket. Database nằm trong mạng nội bộ Docker. Dữ liệu nằm trong volume `postgres_data` và giữ lại khi khởi động lại. Có thể đổi `WEB_PORT` hoặc `CHAT_PORT` nếu cổng mặc định đang được sử dụng.
 
 ```sh
 docker compose down
@@ -105,7 +107,7 @@ Khi API đang chạy trên **database local dùng để kiểm thử**:
 python scripts/smoke-api.py
 ```
 
-Smoke test tạo hai tài khoản tạm, kiểm tra HTTP/CSRF/session, quyền xóa, bình luận, idempotency của lượt thích, quyền riêng tư thư viện, follow/feed, hồ sơ và không trả về đoạn lời bịa. Nó xóa bài test nhưng giữ hai tài khoản trong database test. Không chạy trên dữ liệu production. CI chạy cùng luồng này với PostgreSQL thật.
+Smoke test tạo ba tài khoản tạm và kiểm tra HTTP, CSRF, phiên đăng nhập, quyền xóa, bình luận bằng nhạc, quyền riêng tư của thư viện và hộp thư, theo dõi, hồ sơ và kết quả tìm lời. Sau khi xóa bài test, các tài khoản và tin nhắn thử vẫn nằm trong cơ sở dữ liệu test. Không chạy trên dữ liệu production. CI chạy cùng luồng này với PostgreSQL thật.
 
 ## Catalog: đúng câu, đúng bản thu
 
@@ -150,8 +152,7 @@ Xem [hướng dẫn triển khai](docs/deployment.md) để phân biệt web pre
 ## Tiếp theo
 
 - Chuẩn bị một catalog lời hát nhỏ với quyền sử dụng và ranh giới đã nghe kiểm tra.
-- Mở rộng thẻ đoạn nhạc sang bình luận và tin nhắn; thêm DM và realtime khi các luồng dữ liệu/riêng tư được kiểm thử.
-- Playlist, thông báo, báo cáo/chặn nội dung, khôi phục mật khẩu và xác minh email.
+- Thông báo, báo cáo/chặn nội dung, khôi phục mật khẩu và xác minh email.
 - Tìm đoạn gần nghĩa với bước đối chiếu đại từ/phủ định và xác nhận rõ của người gửi.
 - Tìm bài qua YouTube Data API khi có key; hiện tại danh mục bài là catalog được quản lý.
 

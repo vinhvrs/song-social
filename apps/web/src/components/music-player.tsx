@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Passage, Track } from "@/lib/types";
 import { formatTime, Icon, Modal } from "./ui";
 
@@ -46,23 +46,48 @@ function loadYoutube() {
     });
   return youtubeReady;
 }
+export type PlaylistPlayback = {
+  name: string;
+  tracks: Track[];
+  startAt: number;
+};
+
 export function MusicPlayer({
-  track,
+  track: initialTrack,
   passage,
   onClose,
   onPlayed,
+  queue,
 }: {
   track: Track;
   passage?: Passage | null;
   onClose: () => void;
   onPlayed?: () => void;
+  queue?: PlaylistPlayback;
 }) {
+  const [index, setIndex] = useState(queue?.startAt ?? 0);
+  const currentIndex = useRef(index);
+  const started = useRef(false);
+  const track = queue?.tracks[index] ?? initialTrack;
+  const video = initialTrack.youtubeId;
   const host = useRef<HTMLDivElement>(null);
   const onPlayedRef = useRef(onPlayed);
   onPlayedRef.current = onPlayed;
   const player = useRef<YoutubePlayer | null>(null);
   const [notice, setNotice] = useState("Đang mở trình phát YouTube…");
   const [ready, setReady] = useState(false);
+  const select = useCallback(
+    (position: number) => {
+      const next = queue?.tracks[position];
+      if (!next || !player.current) return;
+      started.current = false;
+      currentIndex.current = position;
+      setIndex(position);
+      setNotice("");
+      player.current.loadVideoById({ videoId: next.youtubeId });
+    },
+    [queue],
+  );
   useEffect(() => {
     let disposed = false;
     let previewReported = false;
@@ -97,7 +122,7 @@ export function MusicPlayer({
                 "Nhấn phát trong khung YouTube nếu trình duyệt chưa bắt đầu.",
               );
               player.current?.loadVideoById({
-                videoId: track.youtubeId,
+                videoId: video,
                 ...(passage
                   ? {
                       startSeconds: passage.startMs / 1000,
@@ -122,8 +147,20 @@ export function MusicPlayer({
                 }, 200);
             },
             onStateChange: (event: { data: number }) => {
-              if (event.data === 1 && !disposed && !passage)
+              if (disposed || passage) return;
+              if (event.data === 1) {
+                started.current = true;
                 onPlayedRef.current?.();
+              }
+              if (event.data === 0 && started.current && queue) {
+                const next = currentIndex.current + 1;
+                if (next === queue.tracks.length) {
+                  started.current = false;
+                  setNotice("Đã phát hết playlist.");
+                } else {
+                  select(next);
+                }
+              }
             },
             onError: () => {
               if (!disposed)
@@ -148,8 +185,11 @@ export function MusicPlayer({
       player.current?.destroy();
       player.current = null;
     };
-  }, [track.youtubeId, passage]);
+  }, [video, passage, queue, select]);
+
   function replay() {
+    started.current = false;
+    setNotice("");
     player.current?.loadVideoById({
       videoId: track.youtubeId,
       ...(passage
@@ -162,7 +202,10 @@ export function MusicPlayer({
   }
   return (
     <Modal
-      title={passage ? "Nghe đoạn lời đã chọn" : "Cùng nghe một bài nhạc"}
+      title={
+        queue?.name ??
+        (passage ? "Nghe đoạn lời đã chọn" : "Cùng nghe một bài nhạc")
+      }
       onClose={onClose}
       wide
     >
@@ -179,6 +222,27 @@ export function MusicPlayer({
           </button>
         )}
       </div>
+      {queue && (
+        <div className="playlist-actions player-queue">
+          <button
+            className="secondary-button"
+            disabled={!ready || index === 0}
+            onClick={() => select(index - 1)}
+          >
+            Bài trước
+          </button>
+          <span aria-live="polite">
+            Bài {index + 1}/{queue.tracks.length}
+          </span>
+          <button
+            className="secondary-button"
+            disabled={!ready || index + 1 === queue.tracks.length}
+            onClick={() => select(index + 1)}
+          >
+            Bài tiếp
+          </button>
+        </div>
+      )}
       {passage && (
         <div className="selected-lyric">
           <span className="eyebrow">

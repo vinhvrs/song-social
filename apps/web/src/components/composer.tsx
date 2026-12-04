@@ -1,13 +1,30 @@
 "use client";
 import { useState } from "react";
-import type { Passage, PassageMatch, Post, Track, User } from "@/lib/types";
+import type {
+  Passage,
+  PassageMatch,
+  Post,
+  ReplyInput,
+  Track,
+  User,
+} from "@/lib/types";
 import { api, errorMessage, mutate } from "@/lib/api";
+import { useTrackSearch } from "@/lib/use-track-search";
 import { Avatar, EmptyState, formatTime, Icon, Modal } from "./ui";
 export type ComposerState = {
   track?: Track;
   passage?: Passage;
   mode?: "track" | "passage";
 };
+type ReplyDestination = {
+  title: string;
+  audience: string;
+  bodyLabel: string;
+  submitLabel: string;
+  initialBody?: string;
+  submit: (input: ReplyInput) => Promise<void>;
+};
+
 export function Composer({
   initial,
   user,
@@ -16,6 +33,7 @@ export function Composer({
   onClose,
   onAuth,
   onPublished,
+  reply,
   onPlay,
 }: {
   initial: ComposerState;
@@ -24,7 +42,8 @@ export function Composer({
   readOnly: boolean;
   onClose: () => void;
   onAuth: () => void;
-  onPublished: (post: Post) => void;
+  onPublished?: (post: Post) => void;
+  reply?: ReplyDestination;
   onPlay: (
     track: Track,
     passage?: Passage | null,
@@ -36,7 +55,7 @@ export function Composer({
     initial.track || initial.passage?.track,
   );
   const [passage, setPassage] = useState<Passage | undefined>(initial.passage);
-  const [caption, setCaption] = useState("");
+  const [caption, setCaption] = useState(reply?.initialBody ?? "");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PassageMatch[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -44,11 +63,16 @@ export function Composer({
   const [error, setError] = useState("");
   const [previewed, setPreviewed] = useState<Set<string>>(new Set());
   const [trackQuery, setTrackQuery] = useState("");
-  const filtered = tracks.filter((t) =>
-    `${t.title} ${t.artist}`
-      .toLocaleLowerCase("vi")
-      .includes(trackQuery.toLocaleLowerCase("vi")),
+  const lookup = useTrackSearch(
+    tracks,
+    mode === "track" ? trackQuery : "",
+    "",
+    !readOnly,
   );
+  const bodyLimit = reply ? 1000 : 2000;
+  const canSubmit = reply
+    ? Boolean(caption.trim() || track)
+    : Boolean(track && (caption.trim() || passage));
   async function search(e: React.FormEvent) {
     e.preventDefault();
     if (!query.trim()) return;
@@ -76,16 +100,23 @@ export function Composer({
       onAuth();
       return;
     }
-    if (!track) return;
+    if (!canSubmit || pending || readOnly) return;
     setPending(true);
     setError("");
     try {
-      const post = await mutate<Post>("/posts", "POST", {
-        caption: caption.trim(),
-        trackId: track.id,
+      const attachment = {
+        ...(track ? { trackId: track.id } : {}),
         ...(passage ? { passageId: passage.id } : {}),
-      });
-      onPublished(post);
+      };
+      if (reply) {
+        await reply.submit({ body: caption.trim(), ...attachment });
+      } else {
+        const post = await mutate<Post>("/posts", "POST", {
+          caption: caption.trim(),
+          ...attachment,
+        });
+        onPublished?.(post);
+      }
       onClose();
     } catch (e) {
       setError(errorMessage(e));
@@ -94,12 +125,20 @@ export function Composer({
     }
   }
   return (
-    <Modal title="Chia sẻ một chút âm nhạc" onClose={onClose} wide>
+    <Modal
+      title={reply?.title ?? "Chia sẻ một chút âm nhạc"}
+      onClose={() => {
+        if (!pending) onClose();
+      }}
+      wide
+    >
       <div className="composer-author">
         <Avatar user={user} />
         <div>
           <strong>{user?.displayName || "Góc âm nhạc của bạn"}</strong>
-          <span>Công khai · Cùng cộng đồng yêu nhạc</span>
+          <span>
+            {reply?.audience ?? "Công khai · Cùng cộng đồng yêu nhạc"}
+          </span>
         </div>
       </div>
       {readOnly && (
@@ -110,16 +149,19 @@ export function Composer({
       )}
       <textarea
         className="caption-input"
-        aria-label="Nội dung bài đăng"
-        placeholder="Bài hát này khiến bạn nghĩ đến điều gì?"
+        aria-label={reply?.bodyLabel ?? "Nội dung bài đăng"}
+        placeholder={
+          reply?.bodyLabel ?? "Bài hát này khiến bạn nghĩ đến điều gì?"
+        }
         value={caption}
         onChange={(e) => setCaption(e.target.value)}
-        maxLength={2000}
+        maxLength={bodyLimit}
         rows={3}
       />
       <div className="composer-tabs">
         <button
           className={mode === "track" ? "active" : ""}
+          aria-pressed={mode === "track"}
           onClick={() => setMode("track")}
         >
           <Icon name="music" size={18} />
@@ -127,6 +169,7 @@ export function Composer({
         </button>
         <button
           className={mode === "passage" ? "active" : ""}
+          aria-pressed={mode === "passage"}
           onClick={() => setMode("passage")}
         >
           <Icon name="sparkle" size={18} />
@@ -141,18 +184,28 @@ export function Composer({
               aria-label="Tìm bài hát trong thư viện"
               placeholder="Tìm trong danh mục bài hát…"
               value={trackQuery}
+              maxLength={120}
               onChange={(e) => setTrackQuery(e.target.value)}
             />
           </label>
           <div className="picker-list">
-            {filtered.length ? (
-              filtered.map((t) => (
+            {lookup.loading ? (
+              <p className="muted picker-empty" role="status">
+                Đang tìm bài hát…
+              </p>
+            ) : lookup.error ? (
+              <p className="form-error" role="alert">
+                {lookup.error}
+              </p>
+            ) : lookup.items.length ? (
+              lookup.items.map((t) => (
                 <div
-                  className={`picker-track ${track?.id === t.id ? "selected" : ""}`}
+                  className={`picker-track ${track?.id === t.id && !passage ? "selected" : ""}`}
                   key={t.id}
                 >
                   <button
                     className="picker-track-info"
+                    aria-pressed={track?.id === t.id && !passage}
                     onClick={() => {
                       setTrack(t);
                       setPassage(undefined);
@@ -165,7 +218,9 @@ export function Composer({
                       <strong>{t.title}</strong>
                       <small>{t.artist}</small>
                     </span>
-                    {track?.id === t.id && <Icon name="check" size={18} />}
+                    {track?.id === t.id && !passage && (
+                      <Icon name="check" size={18} />
+                    )}
                   </button>
                   <button
                     className="icon-button"
@@ -194,7 +249,11 @@ export function Composer({
               required
               maxLength={240}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              disabled={searching}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setResults(null);
+              }}
               aria-label="Câu bạn muốn nói bằng nhạc"
               placeholder="Nhập một câu bạn muốn nói…"
             />
@@ -238,6 +297,7 @@ export function Composer({
                       <button
                         className="primary-button"
                         disabled={!previewed.has(p.id)}
+                        aria-pressed={passage?.id === p.id}
                         onClick={() => {
                           setPassage(p);
                           setTrack(p.track);
@@ -289,15 +349,19 @@ export function Composer({
         </p>
       )}
       <footer className="composer-footer">
-        <small>{caption.length}/2000</small>
+        <small>
+          {caption.length}/{bodyLimit}
+        </small>
         <button
           className="primary-button"
-          disabled={
-            readOnly || pending || !track || (!caption.trim() && !passage)
-          }
+          disabled={readOnly || pending || !canSubmit}
           onClick={publish}
         >
-          {pending ? "Đang đăng…" : user ? "Đăng bài" : "Đăng nhập để đăng bài"}
+          {pending
+            ? "Đang gửi…"
+            : user
+              ? (reply?.submitLabel ?? "Đăng bài")
+              : "Đăng nhập để tiếp tục"}
         </button>
       </footer>
     </Modal>
