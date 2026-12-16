@@ -1,4 +1,5 @@
 "use client";
+import { PassageCredit } from "./passage-credit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Passage, Track } from "@/lib/types";
 import { formatTime, Icon, Modal } from "./ui";
@@ -250,6 +251,7 @@ export function MusicPlayer({
             {formatTime(passage.endMs)}
           </span>
           <blockquote>{passage.text}</blockquote>
+          <PassageCredit passage={passage} />
           <small>
             Mốc phát trên YouTube có thể lệch nhẹ. Hãy nghe kiểm tra trước khi
             chia sẻ.

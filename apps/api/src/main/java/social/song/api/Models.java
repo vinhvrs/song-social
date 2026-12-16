@@ -67,6 +67,7 @@ class LyricPassage {
     public long getStartMs() { return startMs; }
     public long getEndMs() { return endMs; }
     public String getVerification() { return verification; }
+    public String getRightsReference() { return rightsReference; }
 }
 
 @Entity

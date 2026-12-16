@@ -10,6 +10,8 @@ Track: `{id: string, title: string, artist: string, youtubeId: string, genre: st
 
 Passage: `{id: string, track: Track, text: string, language: string, startMs: number, endMs: number, verification: "REVIEWED"}`. Search only returns reviewed passages with provenance and recording-specific boundaries; do not seed fabricated verified lyric/audio pairs.
 
+Reviewed `Passage` values can include `credit: {text: string, url: string|null, licenseUrl: string|null} | null`. It is the same approved public credit on search results, posts, comments, and private-message attachments. Neither the permission-evidence URL nor the reviewer, raw provenance, or private lyric-source reference is sent. Legacy passages without explicitly published credit have `credit: null`.
+
 Post: `{id: string, author: User, caption: string, track: Track, passage: Passage|null, createdAt: string, likesCount: number, commentsCount: number, liked: boolean, saved: boolean}`. ISO-8601 dates.
 
 Comment gồm `{id: string, author: User, body: string, createdAt: string, track: Track|null, passage: Passage|null}`.

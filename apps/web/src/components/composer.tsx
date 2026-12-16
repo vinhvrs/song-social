@@ -1,4 +1,5 @@
 "use client";
+import { PassageCredit } from "./passage-credit";
 import { useState } from "react";
 import type {
   Passage,
@@ -280,6 +281,7 @@ export function Composer({
                     <p>
                       {p.track.title} · {p.track.artist}
                     </p>
+                    <PassageCredit passage={p} />
                     <div className="result-actions">
                       <button
                         className="secondary-button"
@@ -330,6 +332,7 @@ export function Composer({
           <div>
             <strong>{track.title}</strong>
             <span>{passage ? `“${passage.text}”` : track.artist}</span>
+            <PassageCredit passage={passage} />
           </div>
           <button
             className="icon-button"

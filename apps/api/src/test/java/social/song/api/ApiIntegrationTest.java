@@ -180,6 +180,46 @@ class ApiIntegrationTest {
         }
     }
 
+    @Test void reviewedCreditIsPublicButProvenanceIsNot() throws Exception {
+        String lyric = "Synthetic published lyric";
+        syntheticPassage(lyric, "REVIEWED");
+        String publicUrl = "https://example.test/public-source";
+        String license = "https://example.test/public-license";
+        jdbc.update("update lyric_passages set rights_reference=? where id=?",
+                payload(Map.of("attribution", "Legacy private credit", "permissionReference", "https://example.test/private",
+                        "review", Map.of("reviewer", "Private Reviewer"),
+                        "publicCredit", Map.of("text", "Synthetic public credit", "url", publicUrl, "licenseUrl", license))),
+                FIXTURE_PASSAGE);
+        JsonNode passage = body(mvc.perform(get("/api/v1/passages/search").param("q", lyric))
+                .andExpect(status().isOk()).andReturn()).get("items").get(0).get("passage");
+        assertThat(passage.get("credit")).isEqualTo(json.valueToTree(
+                Map.of("text", "Synthetic public credit", "url", publicUrl, "licenseUrl", license)));
+        assertThat(passage.toString()).doesNotContain("Legacy private credit", "/private", "Private Reviewer");
+
+        var postRequest = post("/api/v1/posts").with(user(owner.toString())).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(payload(Map.of("caption", "", "trackId", TRACK, "passageId", FIXTURE_PASSAGE)));
+        MvcResult created = mvc.perform(postRequest).andExpect(status().isCreated()).andReturn();
+        String postId = body(created).get("id").asText();
+        try {
+            assertThat(body(created).get("passage")).isEqualTo(passage);
+            mvc.perform(get("/api/v1/feed")).andExpect(jsonPath("items[0].passage.credit.licenseUrl").value(license));
+        } finally {
+            jdbc.update("delete from social_posts where id=?", UUID.fromString(postId));
+        }
+
+        jdbc.update("update lyric_passages set rights_reference=? where id=?",
+                payload(Map.of("attribution", "Never public")), FIXTURE_PASSAGE);
+        mvc.perform(get("/api/v1/passages/search").param("q", lyric))
+                .andExpect(jsonPath("items[0].passage.credit").doesNotExist());
+        jdbc.update("update lyric_passages set rights_reference=? where id=?",
+                payload(Map.of("publicCredit", Map.of("text", "Safe text", "url", "javascript:alert(1)",
+                        "licenseUrl", "https://example.test/secret?token=abc"))), FIXTURE_PASSAGE);
+        mvc.perform(get("/api/v1/passages/search").param("q", lyric))
+                .andExpect(jsonPath("items[0].passage.credit.text").value("Safe text"))
+                .andExpect(jsonPath("items[0].passage.credit.url").doesNotExist())
+                .andExpect(jsonPath("items[0].passage.credit.licenseUrl").doesNotExist());
+    }
+
     @Test void databaseRejectsReviewWithoutEvidence() {
         assertThatThrownBy(() -> jdbc.update("insert into lyric_passages (id,track_id,text,normalized_text,language,start_ms,end_ms,verification,recording_checked) values (?,?,?,?,?,?,?,?,?)",
                 FIXTURE_PASSAGE, UUID.fromString(TRACK), "Test", "test", "en", 0, 2000, "REVIEWED", false))

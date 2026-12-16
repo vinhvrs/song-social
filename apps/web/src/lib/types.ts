@@ -24,6 +24,7 @@ export interface Passage {
   startMs: number;
   endMs: number;
   verification: "REVIEWED";
+  credit?: { text: string; url: string | null; licenseUrl: string | null } | null;
 }
 export interface Post {
   id: string;

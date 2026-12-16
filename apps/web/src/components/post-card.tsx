@@ -1,4 +1,5 @@
 "use client";
+import { PassageCredit } from "./passage-credit";
 import { useEffect, useState } from "react";
 import { api, errorMessage, mutate } from "@/lib/api";
 import type {
@@ -222,6 +223,7 @@ export function PostCard({
       {post.passage && (
         <blockquote className="post-lyric">“{post.passage.text}”</blockquote>
       )}
+      <PassageCredit passage={post.passage} />
       <footer className="post-actions">
         <button
           className={`reaction ${post.liked ? "is-liked" : ""}`}

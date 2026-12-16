@@ -1,3 +1,4 @@
+import { PassageCredit } from "./passage-credit";
 import type {
   MusicAttachment as Attachment,
   Passage,
@@ -14,17 +15,20 @@ export function MusicAttachment({
 }) {
   if (!track) return null;
   return (
-    <button className="music-attachment" onClick={() => onPlay(track, passage)}>
-      <Icon name="play" size={18} />
-      <span>
-        <strong>{track.title}</strong>
-        <small>
-          {track.artist}
-          {passage &&
-            ` · ${formatTime(passage.startMs)}–${formatTime(passage.endMs)}`}
-        </small>
-        {passage && <span>“{passage.text}”</span>}
-      </span>
-    </button>
+    <>
+      <button className="music-attachment" onClick={() => onPlay(track, passage)}>
+        <Icon name="play" size={18} />
+        <span>
+          <strong>{track.title}</strong>
+          <small>
+            {track.artist}
+            {passage &&
+              ` · ${formatTime(passage.startMs)}–${formatTime(passage.endMs)}`}
+          </small>
+          {passage && <span>“{passage.text}”</span>}
+        </span>
+      </button>
+      <PassageCredit passage={passage} />
+    </>
   );
 }

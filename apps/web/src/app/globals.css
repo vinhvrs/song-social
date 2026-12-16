@@ -3315,3 +3315,16 @@ button:disabled:hover {
 .playlist-tracks small, .player-queue span {
   color: var(--muted);
 }
+
+.passage-credit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-top: 6px;
+  font-size: 0.78rem;
+  color: var(--muted, #54544f);
+  overflow-wrap: anywhere;
+}
+.passage-credit > span { min-width: 0; white-space: pre-line; }
+.passage-credit a { color: inherit; text-decoration: underline; }

@@ -32,6 +32,8 @@ def fixture():
                       "lyricsSourceUrl": "https://example.test/fictional-lyrics",
                       "durationMs": 60_000},
         "rights": {"basis": "OWNED", "referenceUrl": "https://example.test/fictional-permission",
+                   "publishAttribution": True, "attributionUrl": "https://example.test/fictional-credit",
+                   "licenseUrl": "https://example.test/fictional-license",
                    "attribution": "Fictional test fixture; no real-world review or rights claim"},
         "review": {"reviewer": "Fictional unit-test reviewer", "reviewedAt": "2026-01-01T00:00:00Z",
                    "textMatchesRecording": True, "boundariesChecked": True, "playbackChecked": True}
@@ -135,6 +137,18 @@ class ValidationTests(unittest.TestCase):
                 path.write_text(value, encoding="utf-8")
                 with self.assertRaises(catalog.CatalogError):
                     catalog.load_catalog(path)
+
+
+    def test_review_requires_explicit_publication(self):
+        self.rejects(lambda p: p["rights"].pop("publishAttribution"), "publishAttribution")
+        self.rejects(lambda p: p["rights"].update(publishAttribution=False), "publishAttribution")
+
+    def test_public_credit_url_must_not_be_a_secret_or_script(self):
+        for url in ("javascript:alert(1)", "https://user:password@example.test/", "https://example.test/?token=x",
+                    "https://example.test\\quoted"):
+            with self.subTest(url=url):
+                for field in ("attributionUrl", "licenseUrl"):
+                    self.rejects(lambda p: p["rights"].update({field: url}), field)
 
 
 class MatchingSafetyTests(unittest.TestCase):
