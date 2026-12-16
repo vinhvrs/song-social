@@ -1,5 +1,7 @@
 # Deployment and operating boundaries
 
+[System architecture and schema](architecture.md) · [Database backup/restore runbook](database-recovery.md)
+
 ## What a web preview contains
 
 A Vercel project rooted at `apps/web` can build without any application secrets. Without `BACKEND_URL`, it deliberately shows a labelled read-only sample community and the visible YouTube player. Registration, publishing, following, reactions and saving require the real API; a preview does not fake those writes.

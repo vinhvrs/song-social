@@ -25,7 +25,9 @@ coverage/
 test-results/
 playwright-report/
 
-# Local data and imported catalogs may include licensed text
+# Local data, private database backups and imported catalogs
+*.dump
+*.backup
 .data/
 catalog-private/
 catalog-import.sql

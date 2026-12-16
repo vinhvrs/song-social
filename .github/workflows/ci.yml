@@ -77,6 +77,13 @@ jobs:
           api_pid=$!
           trap 'kill "$api_pid" 2>/dev/null || true' EXIT
           python scripts/smoke-api.py --websocket-origin http://127.0.0.1:3000 || { tail -n 120 /tmp/song-social-api.log; exit 1; }
+      - name: Rehearse backup, Flyway upgrade and restore on disposable PostgreSQL
+        env:
+          PGPASSWORD: ci-only-password
+          POSTGRES_CLIENT_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          python scripts/smoke-db-recovery.py --disposable-server --user song_social \
+            --client-container "$POSTGRES_CLIENT_CONTAINER"
       - name: Verify catalog SQL against PostgreSQL with rollback-only fixtures
         env:
           PGHOST: localhost

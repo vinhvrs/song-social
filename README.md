@@ -143,6 +143,10 @@ YouTube không cung cấp API công khai biến một câu chat bất kỳ thàn
 | `docs/catalog.md` | Quy trình nhập và duyệt lời hát |
 | `.github/workflows/ci.yml` | Build, tests, PostgreSQL smoke và catalog validation |
 
+## Cấu trúc và sao lưu database
+
+Git lưu [kiến trúc và migration SQL](docs/architecture.md), không lưu dữ liệu tài khoản, bài đăng, tin nhắn, playlist và nội dung nhập thực tế của PostgreSQL. Xem [quy trình sao lưu và phục hồi](docs/database-recovery.md) và cách chạy diễn tập với dữ liệu tổng hợp.
+
 ## Triển khai
 
 Web có thể deploy từ `apps/web` lên Vercel; Java có Dockerfile riêng và cần PostgreSQL bền vững. Chỉ khi `BACKEND_URL` trỏ tới API hoạt động thì môi trường web đó mới dùng được tài khoản và dữ liệu chung. Không đưa mật khẩu database vào frontend.
