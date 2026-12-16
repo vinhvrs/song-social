@@ -65,7 +65,13 @@ def run(connection, psycopg) -> int:
         row = connection.execute("SELECT text, normalized_text, rights_reference FROM pg_temp.lyric_passages").fetchone()
         assert row[0] == hostile_text, "SQL did not preserve submitted text"
         assert row[1] == catalog.normalize_text(hostile_text), "SQL normalization diverged"
-        assert json.loads(row[2])["review"]["playbackChecked"] is True
+        evidence = json.loads(row[2])
+        assert evidence["review"]["playbackChecked"] is True
+        assert evidence["publicCredit"] == {
+            "text": data["passages"][0]["rights"]["attribution"], "url": "https://example.test/fictional-credit",
+            "licenseUrl": "https://example.test/fictional-license"
+        }
+        assert evidence["permissionReference"] != evidence["publicCredit"]["url"]
         assert connection.execute("SELECT value FROM pg_temp.import_sentinel").fetchone()[0] == "still here"
 
     rollback_assertion(connection, roundtrip)

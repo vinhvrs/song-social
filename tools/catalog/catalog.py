@@ -41,14 +41,14 @@ def _error(path: str, message: str) -> None:
     raise CatalogError(f"{path}: {message}")
 
 
-def _object(value: object, required: set[str], path: str) -> dict:
+def _object(value: object, required: set[str], path: str, *, optional: frozenset[str] = frozenset()) -> dict:
     if not isinstance(value, dict):
         _error(path, "must be an object")
-    if set(value) != required:
-        missing, extra = sorted(required - set(value)), sorted(set(value) - required)
+    missing, extra = required - value.keys(), value.keys() - required - optional
+    if missing or extra:
         details = []
         if missing:
-            details.append("missing keys: " + ", ".join(missing))
+            details.append("missing keys: " + ", ".join(sorted(missing)))
         if extra:
             details.append("unknown keys are not allowed")
         _error(path, "; ".join(details))
@@ -186,12 +186,24 @@ def validate_catalog(data: object, *, allow_drafts: bool = False,
             if track_id in recordings and recordings[track_id] != video_id:
                 _error(path + ".recording.youtubeId", "one track ID cannot identify multiple recordings")
             recordings[track_id] = video_id
-        rights = _object(item["rights"], {"basis", "referenceUrl", "attribution"}, path + ".rights")
+        rights = _object(item["rights"], {"basis", "referenceUrl", "attribution"}, path + ".rights",
+                         optional=frozenset({"publishAttribution", "attributionUrl", "licenseUrl"}))
         basis = _text(rights["basis"], path + ".rights.basis", 100, optional=not reviewed)
         if basis is not None and basis not in ALLOWED_RIGHTS:
             _error(path + ".rights.basis", "must name a supported explicit rights basis")
         _https(rights["referenceUrl"], path + ".rights.referenceUrl", optional=not reviewed)
         _text(rights["attribution"], path + ".rights.attribution", 1500, optional=not reviewed)
+        publish = rights.get("publishAttribution", False)
+        if type(publish) is not bool or (reviewed and not publish):
+            _error(path + ".rights.publishAttribution", "must be explicitly true for a reviewed passage")
+        for field in ("attributionUrl", "licenseUrl"):
+            field_path = f"{path}.rights.{field}"
+            public_url = _https(rights.get(field), field_path, optional=True)
+            if public_url is not None:
+                parsed = urlparse(public_url)
+                if (not re.fullmatch(r"(?i)https://[a-z0-9.-]+(?::443)?", f"{parsed.scheme}://{parsed.netloc}")
+                        or "\\" in public_url or "?" in public_url or parsed.params):
+                    _error(field_path, "must be a public HTTPS link without query or credentials")
         review = _object(item["review"], {"reviewer", "reviewedAt", "textMatchesRecording", "boundariesChecked", "playbackChecked"}, path + ".review")
         _text(review["reviewer"], path + ".review.reviewer", 120, optional=not reviewed)
         if reviewed or review["reviewedAt"] is not None:
@@ -247,7 +259,9 @@ def build_sql(data: object) -> str:
                   "    RAISE EXCEPTION 'Catalog track/recording mismatch for track " + item["trackId"] + "';",
                   "  END IF;", "END;", "$song_social_catalog$;"]
         evidence = json.dumps({"permissionReference": item["rights"]["referenceUrl"],
-                               "attribution": item["rights"]["attribution"],
+                               "publicCredit": {"text": item["rights"]["attribution"],
+                                                "url": item["rights"].get("attributionUrl"),
+                                                "licenseUrl": item["rights"].get("licenseUrl")},
                                "lyricsSource": item["recording"]["lyricsSourceUrl"],
                                "recordingDurationMs": item["recording"]["durationMs"],
                                "review": item["review"]}, ensure_ascii=False, separators=(",", ":"))

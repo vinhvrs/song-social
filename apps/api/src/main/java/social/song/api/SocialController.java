@@ -19,13 +19,15 @@ class SocialController {
     private final SocialService social;
     private final boolean demoContent;
     private final ApplicationAvailability availability;
+    private final PreviewAccess access;
     SocialController(SocialService social, @Value("${song.seed-demo}") boolean demoContent,
-                     ApplicationAvailability availability) {
-        this.social=social; this.demoContent=demoContent; this.availability=availability;
+                     ApplicationAvailability availability, PreviewAccess access) {
+        this.social=social; this.demoContent=demoContent; this.availability=availability; this.access=access;
     }
 
     record NewPost(@NotNull @Size(max=2000) String caption, @NotNull UUID trackId, UUID passageId) {}
-    record NewComment(@NotBlank @Size(max=1000) String body) {}
+    record NewReply(@Size(max=1000) String body, UUID trackId, UUID passageId) {}
+    record NewMessage(@Size(max=1000) String body, UUID trackId, UUID passageId, UUID clientMessageId) {}
     record ProfileEdit(@NotBlank @Size(max=60) String displayName, @NotNull @Size(max=280) String bio) {}
 
     @GetMapping("/status") Map<String, Object> status() {
@@ -33,15 +35,17 @@ class SocialController {
         // Readiness only becomes ACCEPTING_TRAFFIC after every startup runner has returned.
         if (availability.getReadinessState() != ReadinessState.ACCEPTING_TRAFFIC)
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Ứng dụng đang khởi động. Vui lòng thử lại.");
-        return Map.of("status", "ok", "reviewedPassages", social.reviewedPassages(), "demoContent", demoContent);
+        return Map.of("status", "ok", "reviewedPassages", social.reviewedPassages(), "demoContent", demoContent,
+                "registrationOpen", !access.restricted());
     }
     @GetMapping("/feed") Views.Page<Views.Post> feed(@RequestParam(defaultValue="discover") String tab,
             @RequestParam(defaultValue="20") @Min(1) @Max(50) int limit,
             @RequestParam(required=false) @Size(max=100) String before, Authentication auth) {
         return social.feed(tab, limit, before, SocialService.viewer(auth));
     }
-    @GetMapping("/tracks") Views.Items<Views.Track> tracks(@RequestParam(defaultValue="") @Size(max=120) String q) {
-        return new Views.Items<>(social.tracks(q));
+    @GetMapping("/tracks") Views.Catalog tracks(@RequestParam(defaultValue="") @Size(max=120) String q,
+            @RequestParam(defaultValue="") @Size(max=60) String genre) {
+        return social.tracks(q, genre);
     }
     @GetMapping("/passages/search") Views.Search search(@RequestParam(defaultValue="") @Size(max=240) String q) {
         return social.search(q);
@@ -73,11 +77,25 @@ class SocialController {
     @DeleteMapping("/posts/{id}/save") ResponseEntity<Void> unsave(@PathVariable UUID id, Authentication auth) {
         social.save(SocialService.viewer(auth), id, false); return ResponseEntity.noContent().build();
     }
-    @GetMapping("/posts/{id}/comments") Views.Items<Views.CommentView> comments(@PathVariable UUID id, Authentication auth) {
-        return new Views.Items<>(social.comments(id, SocialService.viewer(auth)));
+    @GetMapping("/posts/{id}/comments") Views.Page<Views.CommentView> comments(@PathVariable UUID id,
+            @RequestParam(required=false) @Size(max=100) String before, Authentication auth) {
+        return social.comments(id, SocialService.viewer(auth), before);
     }
-    @PostMapping("/posts/{id}/comments") ResponseEntity<Views.CommentView> comment(@PathVariable UUID id, @Valid @RequestBody NewComment input, Authentication auth) {
-        return ResponseEntity.status(201).body(social.comment(SocialService.viewer(auth), id, input.body()));
+    @PostMapping("/posts/{id}/comments") ResponseEntity<Views.CommentView> comment(@PathVariable UUID id, @Valid @RequestBody NewReply input, Authentication auth) {
+        return ResponseEntity.status(201).body(social.comment(SocialService.viewer(auth), id, input.body(), input.trackId(), input.passageId()));
+    }
+    @GetMapping("/messages") Views.Items<Views.Conversation> inbox(Authentication auth) {
+        return new Views.Items<>(social.inbox(SocialService.viewer(auth)));
+    }
+    @GetMapping("/messages/{handle}") Views.Thread thread(@PathVariable String handle,
+            @RequestParam(required=false) @Size(max=100) String before, Authentication auth) {
+        return social.thread(SocialService.viewer(auth), handle, before);
+    }
+    @PostMapping("/messages/{handle}") ResponseEntity<Views.Message> message(@PathVariable String handle,
+            @Valid @RequestBody NewMessage input, Authentication auth) {
+        var result = social.message(SocialService.viewer(auth), handle, input.body(),
+                input.trackId(), input.passageId(), input.clientMessageId());
+        return ResponseEntity.status(result.created() ? 201 : 200).body(result.message());
     }
     @PostMapping("/users/{id}/follow") Views.User follow(@PathVariable UUID id, Authentication auth) { return social.follow(SocialService.viewer(auth), id, true); }
     @DeleteMapping("/users/{id}/follow") Views.User unfollow(@PathVariable UUID id, Authentication auth) { return social.follow(SocialService.viewer(auth), id, false); }

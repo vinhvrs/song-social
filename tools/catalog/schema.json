@@ -160,6 +160,21 @@
                 ],
                 "minLength": 1,
                 "maxLength": 1500
+              },
+              "publishAttribution": {
+                "type": "boolean"
+              },
+              "licenseUrl": {
+                "type": ["string", "null"],
+                "minLength": 1,
+                "maxLength": 2000,
+                "format": "uri"
+              },
+              "attributionUrl": {
+                "type": ["string", "null"],
+                "minLength": 1,
+                "maxLength": 2000,
+                "format": "uri"
               }
             }
           },
@@ -237,7 +252,11 @@
                   }
                 },
                 "rights": {
+                  "required": ["publishAttribution"],
                   "properties": {
+                    "publishAttribution": {
+                      "const": true
+                    },
                     "basis": {
                       "type": "string"
                     },

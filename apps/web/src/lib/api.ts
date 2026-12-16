@@ -27,10 +27,12 @@ export async function mutate<T>(
   path: string,
   method: "POST" | "DELETE" | "PATCH",
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
-  const { token } = await api<{ token: string }>("/auth/csrf");
+  const { token } = await api<{ token: string }>("/auth/csrf", { signal });
   return api<T>(path, {
     method,
+    signal,
     headers: { "X-XSRF-TOKEN": token },
     body: body === undefined ? undefined : JSON.stringify(body),
   });

@@ -15,7 +15,7 @@ The Python tool is offline and uses only the standard library (Python 3.11+). It
 ## Review a passage
 
 1. Register the track in `music_tracks` with its exact YouTube video ID. An album version, live performance, cover and lyric video are different recordings, even if they share a title. The importer checks the track ID/video ID pair against the database.
-2. Establish the rights basis for the lyric text and intended use. Record a non-secret HTTPS reference and the required attribution. Public availability of a video does not itself establish permission to redistribute lyrics. Keep any private permission evidence securely outside this public repository, and use a reference that can be reviewed by the owner.
+2. Establish the rights basis for the lyric text and intended use. Record a non-secret HTTPS reference and the required public attribution. Add public source/license links when applicable, and set `rights.publishAttribution: true` after checking the credit is appropriate for all viewers. Public availability of a video does not itself establish permission to redistribute lyrics. Keep any private permission evidence securely outside this public repository, and use a reference that can be reviewed by the owner.
 3. Listen to that recording and transcribe the actual contiguous words. Preserve pronouns, negation and tense. Do not substitute a paraphrase or another recording's lyrics. Include the lyric-source reference; for an original song this can be the owner's published transcription.
 4. Measure `startMs` and `endMs` against that same recording. The start is inclusive and the end is exclusive. Use one contiguous passage, no longer than 90 seconds, within the measured recording duration. No splicing words together is performed.
 5. Preview through the actual visible player. Confirm that the selected words are audible in full and that adjacent words do not change the meaning. Recheck pause/end behavior. YouTube seeks are not a guarantee of sample-accurate or word-accurate boundaries; if playback cannot reliably express the intended passage, leave it as a draft.
@@ -72,7 +72,7 @@ Each document contains `schemaVersion: 1` and a `passages` array. Each passage h
 | `startMs`, `endMs` | Integer millisecond boundaries; `0 <= startMs < endMs <= durationMs`. |
 | `verification` | `DRAFT` or `REVIEWED`. Only `REVIEWED` entries can export/import. |
 | `recording` | Provider (`YOUTUBE`), exact 11-character `youtubeId`, canonical watch `sourceUrl`, `lyricsSourceUrl`, and measured `durationMs`. |
-| `rights` | Explicit `basis`, non-secret `referenceUrl`, and `attribution`. |
+| `rights` | Explicit `basis`, non-secret evidence `referenceUrl`, public `attribution`, `publishAttribution: true` for reviewed entries, and optional public HTTPS `attributionUrl` and `licenseUrl` (no credentials, query, or custom port). Do not put private proof, signer names, signed URLs, or tracking links in these public fields. |
 | `review` | `reviewer`, timezone-aware `reviewedAt`, and three explicit boolean listening/playback checks. |
 
 Supported declared rights bases are `OWNED`, `LICENSED`, `PUBLIC_DOMAIN`, `CC0`, `CC_BY` and `CC_BY_SA`. The validator does not decide whether a claim is valid or whether the required attribution satisfies the applicable permission. Record the basis that actually applies to the lyric text and intended use.
@@ -105,7 +105,9 @@ This conservative matcher can return no match frequently. That is intentional fo
 
 The importer writes the backend's `lyric_passages` columns using escaped PostgreSQL E-string literals in one transaction. It validates the foreign track/video pair while holding a shared track-table lock, and then issues **INSERT only**. An existing passage ID causes failure; the tool never silently updates already published text or timing. SQL errors stop the batch and prevent partial inserts. Keep the original JSON for full provenance and retain its version alongside the release.
 
-`source_url` contains the canonical recording URL. `rights_basis` contains the declared basis. `rights_reference` contains JSON text with the permission reference, attribution, lyric source, recording duration and complete review attestations. `recording_checked` is true only when all three review checks passed. The backend exposes none of this private provenance through the public passage DTO.
+`source_url` contains the canonical recording URL. `rights_basis` contains the declared basis. `rights_reference` stores permission evidence, lyric source, recording duration and complete review attestations. New imports additionally store an explicitly approved `publicCredit` block. Only its text and the optional validated public source and license links appear in the public passage DTO and in search, composer, player, posts, comments and direct messages. The app never falls back to the private evidence URL, old attribution text, lyric-source reference or reviewer identity. `recording_checked` is true only when all three review checks passed.
+
+Previously imported passages still play, but don't display public credit unless the record already has an explicit public credit block. There is no automatic backfill or re-publication of old text. Review any previously distributed passages that require public credit before relaunching the catalog; do not overwrite their recording or timestamps.
 
 Changing an already sent passage would change what the recipient hears after the author previewed it. Corrections therefore need a new passage ID; do not overwrite the old row. If an existing passage must be withdrawn, use a separately reviewed backend/admin process that preserves historical post context instead of deleting or rewriting it through this importer.
 

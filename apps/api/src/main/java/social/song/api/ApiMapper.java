@@ -1,5 +1,6 @@
 package social.song.api;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -9,14 +10,16 @@ import org.springframework.stereotype.Component;
 @Component
 class ApiMapper {
     private final NamedParameterJdbcTemplate jdbc;
-    ApiMapper(NamedParameterJdbcTemplate jdbc) { this.jdbc = jdbc; }
+    private final ObjectMapper json;
+    ApiMapper(NamedParameterJdbcTemplate jdbc, ObjectMapper json) { this.jdbc = jdbc; this.json = json; }
 
     Views.Track track(MusicTrack track) {
         return new Views.Track(track.getId(), track.getTitle(), track.getArtist(), track.getYoutubeId(), track.getGenre(), track.getColor());
     }
     Views.Passage passage(LyricPassage passage) {
         return passage == null ? null : new Views.Passage(passage.getId(), track(passage.getTrack()), passage.getText(),
-                passage.getLanguage(), passage.getStartMs(), passage.getEndMs(), passage.getVerification());
+                passage.getLanguage(), passage.getStartMs(), passage.getEndMs(), passage.getVerification(),
+                "REVIEWED".equals(passage.getVerification()) ? PublicPassageCredit.read(json, passage.getRightsReference()) : null);
     }
     Views.User user(Account account, UUID viewer) { return users(List.of(account), viewer).getFirst(); }
     List<Views.User> users(List<Account> accounts, UUID viewer) {
@@ -45,7 +48,7 @@ class ApiMapper {
         if (comments.isEmpty()) return List.of();
         Map<UUID, Views.User> authors = users(comments.stream().map(c -> c.author).distinct().toList(), viewer)
                 .stream().collect(Collectors.toMap(Views.User::id, Function.identity()));
-        return comments.stream().map(c -> new Views.CommentView(c.id, authors.get(c.author.getId()), c.body, c.createdAt)).toList();
+        return comments.stream().map(c -> new Views.CommentView(c.id, authors.get(c.author.getId()), c.body, c.createdAt, c.track == null ? null : track(c.track), passage(c.passage))).toList();
     }
     private Map<UUID, Long> counts(String table, String column, List<UUID> ids) {
         // table/column are exclusively constants in this class; user values are bound parameters.
