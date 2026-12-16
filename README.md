@@ -29,7 +29,7 @@ Các phiên bản package chính được pin trong `package-lock.json` và Mave
 - Feed khám phá và feed người đang theo dõi; phân trang bằng cursor.
 - Đăng bài có caption và bài nhạc; xóa bài của chính mình.
 - Thích/bỏ thích, bình luận bằng chữ hoặc đính kèm bài hát và đoạn lời đã duyệt, lưu/bỏ lưu vào thư viện riêng.
-- Hộp thư riêng giữa hai tài khoản. Mở hồ sơ người nhận để gửi chữ, bài hát hoặc đoạn lời đã nghe thử. Hộp thư nhận sự kiện qua WebSocket khi tab đang hiện. Ứng dụng lấy bù lịch sử sau khi kết nối lại và làm mới qua HTTP nếu WebSocket gián đoạn.
+- Hộp thư riêng giữa hai tài khoản. Mở hồ sơ người nhận để gửi chữ, bài hát hoặc đoạn lời đã nghe thử. Nếu mất phản hồi, bấm gửi lại trong cùng cửa sổ soạn tin với nội dung và nhạc giữ nguyên sẽ không tạo tin trùng. Hộp thư nhận sự kiện qua WebSocket khi tab đang hiện. Ứng dụng lấy bù lịch sử sau khi kết nối lại và làm mới qua HTTP nếu WebSocket gián đoạn.
 - Playlist cá nhân trong mục Đã lưu. Tạo, đổi tên, tìm bài để thêm rồi phát theo thứ tự đã thêm.
 - Hồ sơ, sửa tên/tiểu sử, theo dõi/bỏ theo dõi.
 - Tìm tên bài hoặc nghệ sĩ trên toàn danh mục, lọc thể loại và phát bằng trình phát YouTube hiển thị.

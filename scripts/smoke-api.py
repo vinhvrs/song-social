@@ -7,8 +7,10 @@ against a production database. Uses only the Python standard library.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from http.cookiejar import CookieJar
 import json
+from threading import Barrier
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlparse
@@ -78,12 +80,15 @@ def check_websocket(anonymous, alice, bob, charlie, to_bob, origin):
         assert sender.subprotocol == "song-social.v1"
         assert all(socket.recv(timeout=5) == "ready" for socket in (sender, recipient, outsider))
         expect_rejected(lambda: connect_ticket(ticket), 401)
-        message = alice.call("POST", to_bob, {"body": "WebSocket committed message"}, status=201)
+        payload = {"body": "WebSocket committed message", "clientMessageId": str(uuid.uuid4())}
+        message = alice.call("POST", to_bob, payload, status=201)
         assert sender.recv(timeout=5) == "messages.changed"
         assert recipient.recv(timeout=5) == "messages.changed"
         assert any(item["id"] == message["id"] for item in alice.call("GET", to_bob)["items"])
-        outsider.send("ping")
-        assert outsider.recv(timeout=5) == "pong", "Unexpected event for a third account"
+        assert alice.call("POST", to_bob, payload) == message
+        for socket in (sender, recipient, outsider):
+            socket.send("ping")
+            assert socket.recv(timeout=5) == "pong", "Unexpected duplicate or third-party event"
         charlie.call("POST", "/auth/logout", status=204)
         outsider.send("ping")
         try:
@@ -182,6 +187,28 @@ def run(base: str, websocket_origin: str | None = None) -> None:
     assert charlie.call("GET", to_alice)["items"] == []
     assert charlie.call("GET", to_bob)["items"] == []
     checked("private inbox, two-way messages, music attachment, and third-account isolation")
+    # Two independent sessions, so retries race without sharing a cookie jar or CSRF token.
+    second_session = Client(base)
+    second_session.call("POST", "/auth/login", {"email": alice_info["email"], "password": alice_info["password"]})
+    gate = Barrier(2, timeout=10)
+    payload = {"body": "Concurrent retry", "trackId": tracks[0]["id"], "clientMessageId": str(uuid.uuid4())}
+
+    def send(client):
+        gate.wait()
+        return client.call("POST", to_bob, payload, status=(200, 201))
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        sent, retry = executor.map(send, (alice, second_session))
+    assert retry == sent and "clientMessageId" not in sent
+    assert alice.call("POST", to_bob, payload) == sent
+    assert [item["id"] for item in bob.call("GET", to_alice)["items"]] == [first["id"], returned["id"], sent["id"]]
+    alice.call("POST", to_bob, {**payload, "body": "Different text"}, status=409)
+    alice.call("POST", to_bob, {**payload, "trackId": tracks[1]["id"]}, status=409)
+    alice.call("POST", "/messages/" + charlie_info["handle"], payload, status=409)
+    assert charlie.call("GET", "/messages")["items"] == []
+    assert bob.call("POST", to_alice, payload, status=201)["id"] != sent["id"]
+    assert alice.call("POST", to_bob, {**payload, "clientMessageId": str(uuid.uuid4())}, status=201)["id"] != sent["id"]
+    checked("concurrent message retries, sender isolation, changed content and recipient conflicts")
     if websocket_origin:
         check_websocket(anonymous, alice, bob, charlie, to_bob, websocket_origin)
         checked("authenticated WebSocket delivery after commit, single-use tickets, origin and logout")

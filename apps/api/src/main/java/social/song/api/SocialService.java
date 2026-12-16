@@ -241,21 +241,26 @@ class SocialService {
                 page.reversed().stream().map(this::messageView).toList(), next);
     }
 
+    record SendResult(Views.Message message, boolean created) {}
+
     @Transactional
-    Views.Message message(UUID viewer, String handle, String body, UUID trackId, UUID passageId) {
+    SendResult message(UUID viewer, String handle, String body, UUID trackId, UUID passageId, UUID clientMessageId) {
         Account partner = messagePartner(viewer, handle);
         if (!partner.loginEnabled) throw invalid("Tài khoản này không nhận tin nhắn.");
         String text = replyBody(body, trackId);
-        Attachment music = attachment(trackId, passageId);
-        DirectMessage message = new DirectMessage();
-        message.senderId = viewer;
-        message.recipientId = partner.id;
-        message.body = text;
-        message.track = music.track();
-        message.passage = music.passage();
-        Views.Message saved = messageView(messages.saveAndFlush(message));
-        events.publishEvent(new ChatSocket.MessageCommitted(viewer, partner.id));
-        return saved;
+        attachment(trackId, passageId);
+        // Legacy clients omit the key: each such POST is a new send.
+        UUID request = clientMessageId == null ? UUID.randomUUID() : clientMessageId;
+        boolean created = messages.insertOnce(UUID.randomUUID(), viewer, partner.id, text,
+                trackId, passageId, request, Instant.now()) == 1;
+        DirectMessage saved = messages.findBySenderIdAndClientMessageId(viewer, request).orElseThrow();
+        if (!saved.recipientId.equals(partner.id) || !saved.body.equals(text)
+                || !Objects.equals(trackId, saved.track == null ? null : saved.track.getId())
+                || !Objects.equals(passageId, saved.passage == null ? null : saved.passage.getId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Mã gửi đã được dùng cho một tin nhắn khác.");
+        }
+        if (created) events.publishEvent(new ChatSocket.MessageCommitted(viewer, partner.id));
+        return new SendResult(messageView(saved), created);
     }
 
     private Account messagePartner(UUID viewer, String handle) {

@@ -100,6 +100,7 @@ class DirectMessage {
     @Id UUID id = UUID.randomUUID();
     @Column(nullable = false) UUID senderId;
     @Column(nullable = false) UUID recipientId;
+    UUID clientMessageId;
     @Column(nullable = false, length = 1000) String body;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "track_id") MusicTrack track;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "passage_id") LyricPassage passage;

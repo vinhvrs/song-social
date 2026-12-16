@@ -17,6 +17,22 @@ This is useful for reviewing layout and interaction design. It is not a deployed
 
 Docker Compose binds both the web and the Java API to `127.0.0.1`. The Java port accepts the local browser’s WebSocket connection. PostgreSQL stays on the internal Docker network.
 
+## Rolling out retry-safe messaging
+
+Deploy the API first and let Flyway apply `V4__message_retries.sql` before updating the web. Existing messages do not need backfilling. Older web clients still work but cannot prevent duplicate POSTs. Do not deploy the new web against an old API: it rejects unknown JSON fields. To roll back, revert the web first; the additive database change can stay in place.
+
+On a disposable stack, verify the migration and participant notifications with `python scripts/smoke-api.py --websocket-origin http://127.0.0.1:3000` (install `websockets==15.0.1`, configure that origin and the local socket URL). The test sends concurrent requests from two sessions of the same account and checks conflicts, sender isolation and the absence of duplicate socket events. Never target a production database.
+
+To exercise the actual lost-response path, run the production web build at `http://127.0.0.1:3000` connected to the disposable API with demo tracks and WebSockets enabled. In a Python virtual environment:
+
+```sh
+python -m pip install playwright==1.62.0
+python -m playwright install chromium
+python scripts/smoke-chat-browser.py
+```
+
+Alternatively set `CHROMIUM_EXECUTABLE` to a local Chromium binary instead of downloading a browser. The script creates two temporary accounts, a feed post and music messages. It drops a response after the API has accepted the first POST, retries in the same composer and then sends the same music intentionally as a new draft. It checks both browser sessions, HTTP status codes and WebSocket signals. Test data stays in the disposable database.
+
 ## Data and trust
 
 - Keep `.env` files and licensed/private catalog files out of Git. The repo ignores `.env*`, `.data/` and `catalog-private/`.

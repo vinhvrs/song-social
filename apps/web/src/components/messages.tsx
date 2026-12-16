@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errorMessage, mutate } from "@/lib/api";
+import { ApiError, api, errorMessage, mutate } from "@/lib/api";
+import { messageAttempt, type MessageAttempt } from "@/lib/message-attempt";
 import { connectChatSocket } from "@/lib/chat-socket";
 import type {
   Conversation,
@@ -141,7 +142,7 @@ export function Messages({
 }) {
   return handle ? (
     <MessageThread
-      key={handle}
+      key={user.id + ":" + handle}
       {...{ handle, user, tracks, onCloseThread, onPlay }}
     />
   ) : (
@@ -236,6 +237,7 @@ function MessageThread({
   const [historyError, setHistoryError] = useState("");
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [composing, setComposing] = useState(false);
+  const attempt = useRef<MessageAttempt | null>(null);
   const observed = useRef<Set<string> | null>(null);
   const path = `/messages/${encodeURIComponent(handle)}`;
 
@@ -376,7 +378,10 @@ function MessageThread({
               tracks={tracks}
               user={user}
               readOnly={false}
-              onClose={() => setComposing(false)}
+              onClose={() => {
+                attempt.current = null;
+                setComposing(false);
+              }}
               onAuth={() => setComposing(false)}
               onPlay={onPlay}
               reply={{
@@ -385,7 +390,17 @@ function MessageThread({
                 bodyLabel: "Nội dung tin nhắn",
                 submitLabel: "Gửi tin nhắn",
                 submit: async (input) => {
-                  const message = await mutate<Message>(path, "POST", input);
+                  attempt.current = messageAttempt(input, attempt.current);
+                  let message: Message;
+                  try {
+                    message = await mutate<Message>(path, "POST", attempt.current);
+                  } catch (failure) {
+                    if (failure instanceof ApiError && failure.status < 500)
+                      throw failure;
+                    throw new Error(
+                      "Chưa xác nhận được tin nhắn. Bấm gửi lại với nội dung và bài nhạc giữ nguyên để tránh gửi trùng.",
+                    );
+                  }
                   setThread(
                     (current) =>
                       current && {

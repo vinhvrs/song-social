@@ -70,6 +70,21 @@ interface CommentRepository extends JpaRepository<Comment, UUID> {
 }
 
 interface MessageRepository extends JpaRepository<DirectMessage, UUID> {
+    // Let the unique constraint arbitrate simultaneous attempts, including across API processes.
+    @Modifying
+    @Query(value = """
+            insert into direct_messages
+                (id, sender_id, recipient_id, body, track_id, passage_id, client_message_id, created_at)
+            values (:id, :sender, :recipient, :body, :track, :passage, :request, :createdAt)
+            on conflict do nothing
+            """, nativeQuery = true)
+    int insertOnce(@Param("id") UUID id, @Param("sender") UUID sender, @Param("recipient") UUID recipient,
+                   @Param("body") String body, @Param("track") UUID track, @Param("passage") UUID passage,
+                   @Param("request") UUID request, @Param("createdAt") Instant createdAt);
+
+    @EntityGraph(attributePaths = {"track", "passage", "passage.track"})
+    Optional<DirectMessage> findBySenderIdAndClientMessageId(UUID senderId, UUID clientMessageId);
+
     @Query("""
             select m from DirectMessage m
             where (m.senderId = :viewer or m.recipientId = :viewer)

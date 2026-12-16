@@ -26,6 +26,7 @@ class SocialController {
 
     record NewPost(@NotNull @Size(max=2000) String caption, @NotNull UUID trackId, UUID passageId) {}
     record NewReply(@Size(max=1000) String body, UUID trackId, UUID passageId) {}
+    record NewMessage(@Size(max=1000) String body, UUID trackId, UUID passageId, UUID clientMessageId) {}
     record ProfileEdit(@NotBlank @Size(max=60) String displayName, @NotNull @Size(max=280) String bio) {}
 
     @GetMapping("/status") Map<String, Object> status() {
@@ -89,9 +90,10 @@ class SocialController {
         return social.thread(SocialService.viewer(auth), handle, before);
     }
     @PostMapping("/messages/{handle}") ResponseEntity<Views.Message> message(@PathVariable String handle,
-            @Valid @RequestBody NewReply input, Authentication auth) {
-        return ResponseEntity.status(201).body(social.message(SocialService.viewer(auth), handle,
-                input.body(), input.trackId(), input.passageId()));
+            @Valid @RequestBody NewMessage input, Authentication auth) {
+        var result = social.message(SocialService.viewer(auth), handle, input.body(),
+                input.trackId(), input.passageId(), input.clientMessageId());
+        return ResponseEntity.status(result.created() ? 201 : 200).body(result.message());
     }
     @PostMapping("/users/{id}/follow") Views.User follow(@PathVariable UUID id, Authentication auth) { return social.follow(SocialService.viewer(auth), id, true); }
     @DeleteMapping("/users/{id}/follow") Views.User unfollow(@PathVariable UUID id, Authentication auth) { return social.follow(SocialService.viewer(auth), id, false); }
