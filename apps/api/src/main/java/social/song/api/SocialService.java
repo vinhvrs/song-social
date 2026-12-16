@@ -30,12 +30,13 @@ class SocialService {
     private final PasswordEncoder passwords;
     private final ApiMapper mapper;
     private final ApplicationEventPublisher events;
+    private final PreviewAccess access;
 
     SocialService(AccountRepository accounts, TrackRepository tracks, PassageRepository passages, PostRepository posts,
                   CommentRepository comments, MessageRepository messages, FollowRepository follows, LikeRepository likes, SaveRepository saves,
-                  PasswordEncoder passwords, ApiMapper mapper, ApplicationEventPublisher events) {
+                  PasswordEncoder passwords, ApiMapper mapper, ApplicationEventPublisher events, PreviewAccess access) {
         this.accounts=accounts; this.tracks=tracks; this.passages=passages; this.posts=posts; this.comments=comments;
-        this.messages=messages; this.follows=follows; this.likes=likes; this.saves=saves; this.passwords=passwords; this.mapper=mapper; this.events=events;
+        this.messages=messages; this.follows=follows; this.likes=likes; this.saves=saves; this.passwords=passwords; this.mapper=mapper; this.events=events; this.access=access;
     }
 
     static UUID viewer(Authentication authentication) {
@@ -246,7 +247,7 @@ class SocialService {
     @Transactional
     SendResult message(UUID viewer, String handle, String body, UUID trackId, UUID passageId, UUID clientMessageId) {
         Account partner = messagePartner(viewer, handle);
-        if (!partner.loginEnabled) throw invalid("Tài khoản này không nhận tin nhắn.");
+        if (!partner.loginEnabled || !access.allows(partner.id)) throw invalid("Tài khoản này không nhận tin nhắn.");
         String text = replyBody(body, trackId);
         attachment(trackId, passageId);
         // Legacy clients omit the key: each such POST is a new send.

@@ -2,6 +2,8 @@
 
 Base path: `/api/v1`. Next.js proxies same-origin API requests to Java using `BACKEND_URL` (server-only). JSON for all requests. Session cookies are HttpOnly; mutations require `X-XSRF-TOKEN` from `GET /auth/csrf`. Browser requests use credentials: include. API errors: `{message: string}` with a suitable HTTP status. No localStorage auth token.
 
+Preview access: if `GET /status` returns `registrationOpen: false`, visitors can read public content, registration and non-editor logins are disabled, and only the four server-configured accounts can take authenticated actions. The status response never includes editor IDs.
+
 ## Shared response types
 
 User: `{id: string, handle: string, displayName: string, bio: string, avatarColor: string, followersCount: number, followingCount: number, following: boolean}`.

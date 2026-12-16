@@ -4,9 +4,11 @@ import { errorMessage, mutate } from "@/lib/api";
 import type { User } from "@/lib/types";
 import { Icon, Modal } from "./ui";
 export function AuthModal({
+  registrationOpen,
   onClose,
   onSuccess,
 }: {
+  registrationOpen: boolean;
   onClose: () => void;
   onSuccess: (user: User) => void;
 }) {
@@ -40,7 +42,9 @@ export function AuthModal({
       <p className="modal-intro">
         {register
           ? "Tạo một góc nhỏ cho gu nhạc của bạn. Bắt đầu từ một bài hát."
-          : "Đăng nhập để lưu, chia sẻ và kết nối qua âm nhạc."}
+          : registrationOpen
+            ? "Đăng nhập để lưu, chia sẻ và kết nối qua âm nhạc."
+            : "Dùng tài khoản đã được cấp quyền cho bản thử nghiệm. Không mở đăng ký mới."}
       </p>
       <form onSubmit={submit} className="stack-form">
         {register && (
@@ -102,18 +106,20 @@ export function AuthModal({
           {pending ? "Đang xử lý…" : register ? "Tạo tài khoản" : "Đăng nhập"}
         </button>
       </form>
-      <div className="auth-switch">
-        {register ? "Bạn đã có tài khoản?" : "Chưa có tài khoản?"}{" "}
-        <button
-          className="text-link"
-          onClick={() => {
-            setRegister(!register);
-            setError("");
-          }}
-        >
-          {register ? "Đăng nhập" : "Đăng ký"}
-        </button>
-      </div>
+      {registrationOpen && (
+        <div className="auth-switch">
+          {register ? "Bạn đã có tài khoản?" : "Chưa có tài khoản?"}{" "}
+          <button
+            className="text-link"
+            onClick={() => {
+              setRegister(!register);
+              setError("");
+            }}
+          >
+            {register ? "Đăng nhập" : "Đăng ký"}
+          </button>
+        </div>
+      )}
     </Modal>
   );
 }

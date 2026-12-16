@@ -113,7 +113,11 @@ def running_api(pg, database, port, *settings):
         f"--server.port={port}",
         "--spring.config.location=classpath:/application.yml",
         "--spring.session.jdbc.cleanup-cron=-",
-        "--song.seed-demo=false",
+        *(
+            []
+            if any(arg.startswith("--song.seed-demo=") for arg in settings)
+            else ["--song.seed-demo=false"]
+        ),
         "--song.secure-cookies=false",
         *settings,
     ]
@@ -262,6 +266,82 @@ def run(pg):
         )
 
 
+def restricted_preview(pg):
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    with pg.fresh() as db:
+        people = ["editor_one", "editor_two", "editor_three", "editor_four", "outside"]
+        signups = {}
+        with running_api(pg, db, port, "--song.seed-demo=true") as base:
+            assert Client(base).call("GET", "/status")["registrationOpen"] is True
+            # Bootstrap only on this disposable, loopback-bound server.
+            for name in people:
+                client = Client(base)
+                signups[name] = client.call(
+                    "POST",
+                    "/auth/register",
+                    dict(credentials(name), handle=name, displayName=name),
+                    status=201,
+                )["id"]
+            stale_outsider = login(base, "outside")
+            assert stale_outsider.call("GET", "/auth/me")["id"] == signups["outside"]
+        allowed = ",".join(signups[name] for name in people[:4])
+        with running_api(
+            pg,
+            db,
+            port,
+            "--song.seed-demo=true",
+            "--song.access-mode=restricted-preview",
+            "--song.preview-editor-ids=" + allowed,
+            f"--song.chat-websocket-url=ws://127.0.0.1:{port}/ws/messages",
+            f"--song.chat-websocket-origins=http://127.0.0.1:{port}",
+        ) as base:
+            guest = Client(base)
+            status = guest.call("GET", "/status")
+            assert status["registrationOpen"] is False and allowed not in str(status)
+            track = guest.call("GET", "/tracks")["items"][0]["id"]
+            stranger = Client(base)
+            stranger.call("POST", "/auth/login", credentials("outside"), status=401)
+            assert stale_outsider.call("GET", "/auth/me") is None
+            signup = dict(credentials("intruder"), handle="intruder", displayName="Not an editor")
+            for reader in (guest, stranger, stale_outsider):
+                assert reader.call("GET", "/feed")["items"]
+                reader.call("POST", "/auth/register", signup, status=(401, 403))
+                reader.call("GET", "/feed?tab=following", status=401)
+                reader.call("GET", "/library", status=401)
+                reader.call("GET", "/messages", status=401)
+                reader.call("POST", "/posts", {"caption": "blocked", "trackId": track}, status=401)
+                reader.call("PATCH", "/users/me", {"displayName": "blocked", "bio": ""}, status=401)
+                reader.call("POST", "/messages/editor_one", {"body": "blocked"}, status=401)
+                reader.call("POST", "/library/playlists", {"name": "blocked"}, status=401)
+                reader.call("POST", "/auth/chat-ticket", status=401)
+            assert pg.sql(db, "SELECT count(*) FROM accounts WHERE handle='intruder'") == "0"
+            print(
+                "PASS restricted preview: public reads, registration closed, outsider writes/login denied",
+                flush=True,
+            )
+
+            editors = [login(base, name) for name in people[:4]]
+            for name, editor in zip(people, editors):
+                assert editor.call("GET", "/auth/me")["id"] == signups[name]
+                public_post = editor.call("POST", "/posts", {"caption": name, "trackId": track}, status=201)
+                editor.call("PATCH", "/users/me", {"displayName": name, "bio": "Public preview editor"})
+                editor.call("POST", "/library/playlists", {"name": name}, status=201)
+                editor.call("POST", "/auth/chat-ticket")
+                assert any(post["id"] == public_post["id"] for post in guest.call("GET", "/feed")["items"])
+            editors[0].call("POST", "/messages/editor_two", {"body": "Private preview test"}, status=201)
+            editors[0].call("POST", "/messages/outside", {"body": "Not a preview editor"}, status=400)
+            assert (
+                editors[1].call("GET", "/messages/editor_one")["items"][0]["body"] == "Private preview test"
+            )
+            assert editors[2].call("GET", "/messages/editor_one")["items"] == []
+            print(
+                "PASS all four pre-provisioned editors can write, with private-message ownership retained",
+                flush=True,
+            )
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -282,4 +362,6 @@ if __name__ == "__main__":
         )
     if args.client_container and not re.fullmatch("[a-f0-9]{12,64}", args.client_container):
         parser.error("expected a Docker service container ID")
-    run(Postgres(args.port, args.user, os.getenv("PGPASSWORD", ""), args.client_container))
+    pg = Postgres(args.port, args.user, os.getenv("PGPASSWORD", ""), args.client_container)
+    run(pg)
+    restricted_preview(pg)

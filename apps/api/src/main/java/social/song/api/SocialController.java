@@ -19,9 +19,10 @@ class SocialController {
     private final SocialService social;
     private final boolean demoContent;
     private final ApplicationAvailability availability;
+    private final PreviewAccess access;
     SocialController(SocialService social, @Value("${song.seed-demo}") boolean demoContent,
-                     ApplicationAvailability availability) {
-        this.social=social; this.demoContent=demoContent; this.availability=availability;
+                     ApplicationAvailability availability, PreviewAccess access) {
+        this.social=social; this.demoContent=demoContent; this.availability=availability; this.access=access;
     }
 
     record NewPost(@NotNull @Size(max=2000) String caption, @NotNull UUID trackId, UUID passageId) {}
@@ -34,7 +35,8 @@ class SocialController {
         // Readiness only becomes ACCEPTING_TRAFFIC after every startup runner has returned.
         if (availability.getReadinessState() != ReadinessState.ACCEPTING_TRAFFIC)
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Ứng dụng đang khởi động. Vui lòng thử lại.");
-        return Map.of("status", "ok", "reviewedPassages", social.reviewedPassages(), "demoContent", demoContent);
+        return Map.of("status", "ok", "reviewedPassages", social.reviewedPassages(), "demoContent", demoContent,
+                "registrationOpen", !access.restricted());
     }
     @GetMapping("/feed") Views.Page<Views.Post> feed(@RequestParam(defaultValue="discover") String tab,
             @RequestParam(defaultValue="20") @Min(1) @Max(50) int limit,

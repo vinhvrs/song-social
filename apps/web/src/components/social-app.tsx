@@ -51,6 +51,7 @@ export function SocialApp() {
   const [connection, setConnection] = useState<"loading" | "live" | "preview">(
     "loading",
   );
+  const [registrationOpen, setRegistrationOpen] = useState(false);
   const [view, setView] = useState<View>("feed");
   const [libraryTab, setLibraryTab] = useState<"posts" | "playlists">("posts");
   const [tab, setTab] = useState<"discover" | "following">("discover");
@@ -94,7 +95,8 @@ export function SocialApp() {
     let cancelled = false;
     (async () => {
       try {
-        await api<{ status: string }>("/status");
+        const info = await api<{ status: string; registrationOpen?: boolean }>("/status");
+        if (!cancelled) setRegistrationOpen(info.registrationOpen === true);
       } catch {
         if (!cancelled) {
           setConnection("preview");
@@ -419,7 +421,7 @@ export function SocialApp() {
                 disabled={readOnly}
                 onClick={openAuth}
               >
-                Đăng nhập / Đăng ký
+                {registrationOpen ? "Đăng nhập / Đăng ký" : "Đăng nhập"}
               </button>
             </div>
           )}
@@ -449,6 +451,15 @@ export function SocialApp() {
             <span>
               <strong>Bản xem trước chỉ đọc.</strong> Nội dung cộng đồng là minh
               hoạ. Kết nối máy chủ để tạo tài khoản và lưu bài đăng.
+            </span>
+          </div>
+        )}
+        {connection === "live" && !registrationOpen && (
+          <div className="preview-banner" role="status">
+            <Icon name="info" size={18} />
+            <span>
+              <strong>Bản thử nghiệm công khai.</strong> Ai cũng có thể xem.
+              Chỉ tài khoản được cấp quyền mới có thể đăng nhập và chỉnh sửa.
             </span>
           </div>
         )}
@@ -763,7 +774,7 @@ export function SocialApp() {
                       </button>
                     ) : (
                       <button className="primary-button" onClick={openAuth}>
-                        Đăng nhập / Đăng ký
+                        {registrationOpen ? "Đăng nhập / Đăng ký" : "Đăng nhập"}
                       </button>
                     )
                   }
@@ -975,6 +986,7 @@ export function SocialApp() {
       )}
       {authOpen && (
         <AuthModal
+          registrationOpen={registrationOpen}
           onClose={() => setAuthOpen(false)}
           onSuccess={authenticated}
         />

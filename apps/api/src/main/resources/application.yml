@@ -37,6 +37,8 @@ spring:
     deserialization:
       fail-on-unknown-properties: true
 song:
+  access-mode: ${SONG_ACCESS_MODE:open}
+  preview-editor-ids: ${SONG_PREVIEW_EDITOR_IDS:}
   secure-cookies: ${SESSION_COOKIE_SECURE:false}
   chat-websocket-url: ${CHAT_WEBSOCKET_URL:}
   chat-websocket-origins: ${CHAT_WEBSOCKET_ORIGINS:}

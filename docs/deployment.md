@@ -1,6 +1,6 @@
 # Deployment and operating boundaries
 
-[System architecture and schema](architecture.md) · [Database backup/restore runbook](database-recovery.md)
+[System architecture and schema](architecture.md) · [Database backup/restore runbook](database-recovery.md) · [Public preview with four editor accounts](restricted-preview.md)
 
 ## What a web preview contains
 
@@ -9,6 +9,8 @@ A Vercel project rooted at `apps/web` can build without any application secrets.
 This is useful for reviewing layout and interaction design. It is not a deployed multi-user backend.
 
 ## Full stack deployment
+
+For a public test link with only four authorized editors, follow [restricted preview setup](restricted-preview.md). Do not connect the public preview to a database holding real production data.
 
 1. Provision a dedicated PostgreSQL database for the intended environment.
 2. Build/deploy `apps/api/Dockerfile` on a Java/container host and supply `DATABASE_URL` (JDBC URL), `DATABASE_USERNAME`, `DATABASE_PASSWORD` and `SESSION_COOKIE_SECURE=true` behind HTTPS. `PORT` defaults to 8080; `DATABASE_POOL_SIZE` defaults to 5.

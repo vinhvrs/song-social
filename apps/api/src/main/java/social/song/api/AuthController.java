@@ -31,11 +31,13 @@ class AuthController {
     private final SecurityContextRepository contexts;
     private final CookieCsrfTokenRepository csrf;
     private final boolean secureCookies;
+    private final PreviewAccess access;
 
     AuthController(SocialService social, AuthenticationManager authenticationManager, SecurityContextRepository contexts,
-                   CookieCsrfTokenRepository csrf, @Value("${song.secure-cookies}") boolean secureCookies) {
+                   CookieCsrfTokenRepository csrf, @Value("${song.secure-cookies}") boolean secureCookies,
+                   PreviewAccess access) {
         this.social=social; this.authenticationManager=authenticationManager; this.contexts=contexts;
-        this.csrf=csrf; this.secureCookies=secureCookies;
+        this.csrf=csrf; this.secureCookies=secureCookies; this.access=access;
     }
 
     record Registration(
@@ -53,6 +55,7 @@ class AuthController {
 
     @PostMapping("/register")
     ResponseEntity<Views.User> register(@Valid @RequestBody Registration input, HttpServletRequest request, HttpServletResponse response) {
+        if (access.restricted()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bản thử nghiệm đã đóng đăng ký.");
         if (input.handle().endsWith("_demo")) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Hậu tố _demo dành cho hồ sơ minh hoạ.");
         social.register(input.handle(), input.displayName(), input.email(), input.password());
         UUID user = authenticate(input.email(), input.password(), request, response);

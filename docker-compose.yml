@@ -21,6 +21,8 @@ services:
       DATABASE_URL: jdbc:postgresql://db:5432/song_social
       DATABASE_USERNAME: song_social
       DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?Create .env and set POSTGRES_PASSWORD}
+      SONG_ACCESS_MODE: ${SONG_ACCESS_MODE:-open}
+      SONG_PREVIEW_EDITOR_IDS: ${SONG_PREVIEW_EDITOR_IDS:-}
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
       CHAT_WEBSOCKET_URL: ws://localhost:${CHAT_PORT:-8080}/ws/messages
       CHAT_WEBSOCKET_ORIGINS: http://localhost:${WEB_PORT:-3000},http://127.0.0.1:${WEB_PORT:-3000}

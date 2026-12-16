@@ -1,11 +1,17 @@
 package social.song.api;
 
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.Customizer;
@@ -18,6 +24,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
+import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.savedrequest.NullRequestCache;
@@ -28,10 +36,10 @@ import org.springframework.session.web.http.DefaultCookieSerializer;
 class SecurityConfiguration {
     @Bean PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(12); }
 
-    @Bean UserDetailsService userDetailsService(AccountRepository accounts) {
+    @Bean UserDetailsService userDetailsService(AccountRepository accounts, PreviewAccess access) {
         return email -> accounts.findByEmail(email.strip().toLowerCase(java.util.Locale.ROOT))
                 .map(a -> User.withUsername(a.id.toString()).password(a.passwordHash)
-                        .disabled(!a.loginEnabled).roles("USER").build())
+                        .disabled(!a.loginEnabled || !access.allows(a.id)).roles("USER").build())
                 .orElseThrow(() -> new UsernameNotFoundException("Invalid credentials"));
     }
 
@@ -62,19 +70,43 @@ class SecurityConfiguration {
     }
 
     @Bean SecurityFilterChain security(HttpSecurity http, CookieCsrfTokenRepository csrf,
-                                      SecurityContextRepository contexts) throws Exception {
+                                      SecurityContextRepository contexts, PreviewAccess access) throws Exception {
         http
             .securityContext(context -> context.securityContextRepository(contexts).requireExplicitSave(true))
             .requestCache(cache -> cache.requestCache(new NullRequestCache()))
+            .addFilterAfter(new OncePerRequestFilter() {
+                @Override protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res,
+                                                          FilterChain chain) throws IOException, ServletException {
+                    if (access.restricted()) {
+                        // Treat sessions from before the allowlist as anonymous even on public GET endpoints,
+                        // including GET /feed?tab=following and viewer-specific response metadata.
+                        var auth = SecurityContextHolder.getContext().getAuthentication();
+                        if (auth != null && !access.allows(SocialService.viewer(auth))) {
+                            SecurityContextHolder.clearContext();
+                        }
+                    }
+                    chain.doFilter(req, res);
+                }
+            }, SecurityContextHolderFilter.class)
             .csrf(config -> config.csrfTokenRepository(csrf)
                     .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
-            .authorizeHttpRequests(auth -> auth
+            .authorizeHttpRequests(auth -> {
+                if (access.restricted()) {
+                    auth.requestMatchers(HttpMethod.POST, "/api/v1/auth/register").denyAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").permitAll();
+                }
+                auth
                     .requestMatchers("/error").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/v1/status", "/api/v1/auth/csrf", "/api/v1/auth/me",
                             "/ws/messages", "/api/v1/feed", "/api/v1/tracks", "/api/v1/passages/search", "/api/v1/users",
                             "/api/v1/users/*", "/api/v1/users/*/posts", "/api/v1/posts/*/comments").permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login").permitAll()
-                    .anyRequest().authenticated())
+                    .anyRequest().access((authentication, request) -> {
+                        var actor = authentication.get();
+                        return new AuthorizationDecision(actor != null && actor.isAuthenticated()
+                                && access.allows(SocialService.viewer(actor)));
+                    });
+            })
             .exceptionHandling(errors -> errors
                     .authenticationEntryPoint((request, response, failure) -> jsonError(response, 401, "Đăng nhập để tiếp tục."))
                     .accessDeniedHandler((request, response, failure) -> jsonError(response, 403, "Phiên xác thực không hợp lệ hoặc bạn không có quyền thực hiện thao tác này.")))
