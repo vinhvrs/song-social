@@ -1,0 +1,8 @@
+# Stage 1, only after the operator approves this separate test database.
+databases:
+  - name: song-social-preview-db
+    databaseName: song_social_preview
+    postgresMajorVersion: "17"
+    plan: free
+    region: singapore
+    ipAllowList: []

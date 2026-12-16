@@ -15,6 +15,8 @@
 
 Quyền ghi được kiểm tra trong Java, không phụ thuộc việc ẩn nút trên web hay cơ chế bảo vệ URL ở Vercel. Phiên đăng nhập cũ của người không còn trong danh sách được xem là ẩn danh. Khi thay danh sách, phải cập nhật đủ bốn UUID đã duyệt và khởi động lại API. Tắt public ingress nếu cần dừng gấp; nếu muốn chuyển preview thành chỉ đọc trong khi giữ URL, gỡ `BACKEND_URL` cho bản web dự phòng và ngắt API preview. Không bao giờ đổi API preview sang `open` khi có public ingress còn hoạt động.
 
+Nếu đã duyệt dùng Render, xem [hướng dẫn preview trên gói Free](render-preview.md) để dựng database riêng trước khi mở API.
+
 ## Diễn tập
 
 ```sh

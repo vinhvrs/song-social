@@ -1,0 +1,41 @@
+# Stage 2, after the separate database already contains four approved accounts.
+# Connect this Blueprint to the reviewed preview branch, not to main.
+services:
+  - name: song-social-preview-api
+    type: web
+    runtime: docker
+    plan: free
+    region: singapore
+    rootDir: apps/api
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    autoDeployTrigger: "off"
+    healthCheckPath: /api/v1/status
+    envVars:
+      - key: SONG_ACCESS_MODE
+        value: restricted-preview
+      # If missing, malformed or not present in the DB, Java will not become ready.
+      - key: SONG_PREVIEW_EDITOR_IDS
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_USERNAME
+        fromDatabase:
+          name: song-social-preview-db
+          property: user
+      - key: DATABASE_PASSWORD
+        fromDatabase:
+          name: song-social-preview-db
+          property: password
+      - key: DATABASE_POOL_SIZE
+        value: "3"
+      - key: SESSION_COOKIE_SECURE
+        value: "true"
+      # Familiar fictional demo profiles and tracks are not editor accounts.
+      - key: SEED_DEMO
+        value: "true"
+      # JVM heap cap leaves space for JVM metadata, Tomcat, and sockets in 512 MB.
+      - key: JDK_JAVA_OPTIONS
+        value: "-Xms48m -Xmx192m -XX:ActiveProcessorCount=2 -XX:ReservedCodeCacheSize=64m"
+      # Set CHAT_WEBSOCKET_URL and CHAT_WEBSOCKET_ORIGINS in the dashboard
+      # only after both domains are known. Initial chat refreshes via HTTP.
